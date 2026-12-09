@@ -42,9 +42,12 @@ pub struct Header {
 }
 pub fn Header::encode(Self) -> String
 pub fn Header::file_size(Self) -> Int64 raise EnviError
+pub fn Header::lookup(Self, String) -> String?
+pub fn Header::map_reference(Self) -> MapReference? raise EnviError
 pub fn Header::plan_window(Self, Window, bands? : ArrayView[Int32], limits? : WindowLimits) -> WindowPlan raise EnviError
 pub fn Header::read_spectrum(Self, Int32, Int32, (Int64, Int32) -> Bytes raise, max_bytes? : Int32) -> Bytes raise
 pub fn Header::sample_offset(Self, Int32, Int32, Int32) -> Int64 raise EnviError
+pub fn Header::validate_metadata(Self) -> Unit raise EnviError
 pub fn Header::whole_window(Self) -> Window
 
 #derive(Eq, @debug.Debug)
@@ -54,6 +57,17 @@ pub(all) enum Interleave {
   Bip
 }
 pub fn Interleave::name(Self) -> String
+
+pub struct MapReference {
+  projection : String
+  sample : Double
+  line : Double
+  east : Double
+  north : Double
+  pixel_width : Double
+  pixel_height : Double
+  // private fields
+}
 
 pub struct Raster {
   // private fields
@@ -102,6 +116,8 @@ pub struct WindowPlan {
   band_count : Int32
   // private fields
 }
+pub fn WindowPlan::crop(Self, (Int64, Int32) -> Bytes raise) -> Raster raise
+pub fn WindowPlan::output_header(Self) -> Header raise EnviError
 pub fn WindowPlan::read(Self, (Int64, Int32) -> Bytes raise) -> Bytes raise
 pub fn WindowPlan::source_band(Self, Int32) -> Int32 raise EnviError
 
