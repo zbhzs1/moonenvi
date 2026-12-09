@@ -11,9 +11,11 @@ moon check --target js
 moon test --target js
 moon build --debug --target js cmd/moonenvi
 node bin/moonenvi.mjs validate image.hdr image.img
+node bin/moonenvi.mjs validate-strict image.hdr image.img
 node bin/moonenvi.mjs rewrite image.hdr image.img rewritten.hdr rewritten.img
 node bin/moonenvi.mjs convert image.hdr image.img converted.hdr converted.img bip little
 node bin/moonenvi.mjs spectrum image.hdr image.img 3 4
+node bin/moonenvi.mjs crop image.hdr image.img crop.hdr crop.img 3 4 5 6 2,0
 ```
 
 ## Current scope
@@ -22,6 +24,7 @@ node bin/moonenvi.mjs spectrum image.hdr image.img 3 4
 - Data types 1, 2, 3, 4, 5, 6, 9, 12 and 13. Complex endian conversion treats real and imaginary components separately. Compression and type codes 14 and 15 are outside this initial profile.
 - Validation checks header structure, supported layout and exact payload length. Unknown metadata fields remain available and are encoded again. The CLI's initial limit is 1 MiB for a UTF-8 header and 256 MiB for a raster payload.
 - `spectrum` reads just the band samples at a zero-based `(x, y)` pixel. It prints the ENVI sample type, byte order, band count and sample bytes as hex. Its output-byte budget is 1 MiB, it uses 64-bit file offsets, and the full-payload memory limit does not apply. BIP reads adjacent bands in one range.
+- `crop` takes zero-based window coordinates and zero-based band indices. Pass `all` for all bands. It exports BSQ with the original byte order, remaps recognized band metadata, and updates a north-up map tie point. Unsupported positioning models raise a diagnostic before export. `validate-strict` also checks recognized header metadata. Both validation commands check the file length without reading the full payload.
 
 ## External round trips
 

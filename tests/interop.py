@@ -69,6 +69,25 @@ def compare_spectrum(hdr, data):
     assert result["bytes"] == values[y, x].astype(dtype, copy=False).tobytes().hex()
 
 
+def compare_crop(hdr, data, out, stem, image):
+    out_hdr = out / f"{stem}-crop.hdr"
+    out_data = out_hdr.with_suffix(".bin")
+    ordered = list(reversed(range(image.shape[2])))
+    cli("crop", hdr, data, out_hdr, out_data, 3, 4, 5, 6, ",".join(map(str, ordered)))
+    cli("validate-strict", out_hdr, out_data)
+    cropped = envi.open(str(out_hdr), str(out_data))
+    expected = image.open_memmap()[4:10, 3:8, ordered]
+    np.testing.assert_array_equal(cropped.open_memmap(), expected)
+    assert cropped.metadata["band names"] == [image.metadata["band names"][i] for i in ordered]
+    source = image.metadata["map info"]
+    target = cropped.metadata["map info"]
+    assert target[:3] == [source[0], "1", "1"]
+    np.testing.assert_allclose([float(target[3]), float(target[4])], [
+        float(source[3]) + (4 - float(source[1])) * float(source[5]),
+        float(source[4]) - (5 - float(source[2])) * float(source[6]),
+    ])
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--fixtures", type=Path, default=ROOT / ".dev/upstream")
@@ -82,7 +101,7 @@ def main():
             hdr = fixture(options.fixtures, stem + ".hdr", hdr_hash, options.fetch)
             data = fixture(options.fixtures, stem + "." + ext, data_hash, options.fetch)
             before = envi.open(str(hdr), str(data))
-            assert cli("validate", hdr, data).startswith("OK ")
+            assert cli("validate-strict", hdr, data).startswith("OK ")
             rewritten_hdr = out / "rewritten.hdr"
             rewritten_data = out / "rewritten.bin"
             cli("rewrite", hdr, data, rewritten_hdr, rewritten_data)
@@ -91,6 +110,7 @@ def main():
             compare(before, rewritten_hdr, rewritten_data, before.metadata["interleave"], before.metadata["byte order"])
             rewritten_hdr.unlink()
             rewritten_data.unlink()
+            compare_crop(hdr, data, out, stem, before)
             for layout in ("bsq", "bil", "bip"):
                 for order, target in enumerate(("little", "big")):
                     converted_hdr = out / f"{stem}-{layout}-{target}.hdr"

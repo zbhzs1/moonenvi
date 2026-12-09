@@ -9,9 +9,11 @@ suberror CommandError {
 let help : String =
   #|Usage:
   #|  moonenvi validate <input.hdr> <input-data>
+  #|  moonenvi validate-strict <input.hdr> <input-data>
   #|  moonenvi rewrite <input.hdr> <input-data> <output.hdr> <output-data>
   #|  moonenvi convert <input.hdr> <input-data> <output.hdr> <output-data> <bsq|bil|bip> <little|big>
   #|  moonenvi spectrum <input.hdr> <input-data> <x> <y>
+  #|  moonenvi crop <input.hdr> <input-data> <output.hdr> <output-data> <x> <y> <width> <height> <all|band,band,...>
 
 ///|
 extern "js" fn read_bounded(path : String, limit : Int32) -> Bytes =
@@ -55,22 +57,68 @@ extern "js" fn close_source(fd : Int32) -> Unit =
   #| fd => globalThis.moonenviIO.closeSource(fd)
 
 ///|
-fn spectrum(hdr : String, data : String, x : Int32, y : Int32) -> Unit raise {
-  let header = @envi.parse_header(@utf8.decode(read_bounded(hdr, 1048576)))
+fn read_header(path : String) -> @envi.Header raise {
+  @envi.parse_header(@utf8.decode(read_bounded(path, 1048576)))
+}
+
+///|
+fn check_length(fd : Int32, header : @envi.Header) -> Unit raise {
   let expected = header.file_size()
-  let fd = open_source(data)
-  defer close_source(fd)
   let actual = source_length(fd)
   if expected != actual {
     raise InputLength(expected, actual)
   }
+}
+
+///|
+fn report_validation(hdr : String, data : String, strict : Bool) -> Unit raise {
+  let header = read_header(hdr)
+  let fd = open_source(data)
+  defer close_source(fd)
+  check_length(fd, header)
+  if strict {
+    header.validate_metadata()
+  }
+  println(
+    "OK \{header.samples}x\{header.lines}x\{header.bands} \{header.interleave.name()} type=\{header.sample_type.code()} bytes=\{source_length(fd)}",
+  )
+}
+
+///|
+fn crop(
+  hdr : String,
+  data : String,
+  window : @envi.Window,
+  bands : String,
+) -> @envi.Raster raise {
+  let header = read_header(hdr)
+  let plan = if bands == "all" {
+    header.plan_window(window)
+  } else {
+    let index = bands
+      .split(",")
+      .to_array()
+      .map(piece => @string.parse_int(piece))
+    header.plan_window(window, bands=index[:])
+  }
+  let fd = open_source(data)
+  defer close_source(fd)
+  check_length(fd, header)
+  let raster = plan.crop((offset, count) => source_range(fd, offset, count))
+  check_length(fd, header)
+  raster
+}
+
+///|
+fn spectrum(hdr : String, data : String, x : Int32, y : Int32) -> Unit raise {
+  let header = read_header(hdr)
+  let fd = open_source(data)
+  defer close_source(fd)
+  check_length(fd, header)
   let bytes = header.read_spectrum(x, y, (offset, count) => {
     source_range(fd, offset, count)
   })
-  let final_length = source_length(fd)
-  if expected != final_length {
-    raise InputLength(expected, final_length)
-  }
+  check_length(fd, header)
   let digits = "0123456789abcdef".to_array()
   let hex = StringBuilder()
   for byte in bytes {
@@ -116,13 +164,8 @@ fn save(raster : @envi.Raster, header : String, data : String) -> Unit {
 ///|
 fn run() -> Unit raise {
   match Array::makei(argc(), arg)[:] {
-    ["validate", hdr, data] => {
-      let raster = open_pair(hdr, data)
-      let h = raster.header()
-      println(
-        "OK \{h.samples}x\{h.lines}x\{h.bands} \{h.interleave.name()} type=\{h.sample_type.code()} bytes=\{raster.payload().length()}",
-      )
-    }
+    ["validate", hdr, data] => report_validation(hdr, data, false)
+    ["validate-strict", hdr, data] => report_validation(hdr, data, true)
     ["rewrite", hdr, data, output_hdr, output_data] =>
       save(open_pair(hdr, data), output_hdr, output_data)
     ["convert", hdr, data, output_hdr, output_data, interleave, byte_order] => {
@@ -137,6 +180,15 @@ fn run() -> Unit raise {
     ["--help"] | ["-h"] => println(help)
     ["spectrum", hdr, data, x, y] =>
       spectrum(hdr, data, @string.parse_int(x), @string.parse_int(y))
+    ["crop", hdr, data, output_hdr, output_data, x, y, width, height, bands] => {
+      let window : @envi.Window = {
+        x: @string.parse_int(x),
+        y: @string.parse_int(y),
+        width: @string.parse_int(width),
+        height: @string.parse_int(height),
+      }
+      save(crop(hdr, data, window, bands), output_hdr, output_data)
+    }
     _ => raise Usage
   }
 }
