@@ -9,11 +9,15 @@ import {
 // Values
 pub fn audit_pair(String, Int64, policy? : AuditPolicy) -> AuditReport
 
+pub fn compare_rasters(Header, Header, (Int64, Int32) -> Bytes raise, (Int64, Int32) -> Bytes raise, options? : CompareOptions) -> RasterComparison raise
+
 pub fn parse_audit_manifest(String, max_entries? : Int32) -> AuditManifest raise EnviError
 
 pub fn parse_header(String) -> Header raise EnviError
 
 pub fn parse_interleave(String) -> Interleave raise EnviError
+
+pub fn wire_hex(BytesView) -> String
 
 // Errors
 #derive(@debug.Debug)
@@ -99,6 +103,15 @@ pub(all) enum ByteOrder {
   LittleEndian
   BigEndian
 }
+
+#derive(@debug.Debug)
+pub(all) struct CompareOptions {
+  max_tile_bytes : Int32
+  max_examples : Int32
+  compare_metadata : Bool
+  compare_prefix : Bool
+}
+pub fn CompareOptions::default() -> Self
 
 #derive(Eq, @debug.Debug)
 pub(all) enum Component {
@@ -192,6 +205,17 @@ pub fn Raster::payload(Self) -> Bytes
 pub fn Raster::read_window(Self, Window, bands? : ArrayView[Int32], limits? : WindowLimits) -> Bytes raise
 pub fn Raster::sample(Self, Int32, Int32, Int32) -> BytesView raise EnviError
 
+#derive(@debug.Debug)
+pub struct RasterComparison {
+  compared_samples : Int64
+  different_samples : Int64
+  different_prefix_bytes : Int64?
+  header_problems : Array[Diagnostic]
+  examples : Array[SampleMismatch]
+}
+pub fn RasterComparison::equal(Self) -> Bool
+pub impl @json.ToJson for RasterComparison
+
 #derive(Eq, @debug.Debug)
 pub(all) enum Sample {
   U8(Byte)
@@ -208,6 +232,15 @@ pub fn Sample::components(Self) -> (Double, Double) raise EnviError
 pub fn Sample::encode(Self, ByteOrder) -> Bytes raise EnviError
 pub fn Sample::sample_type(Self) -> SampleType
 pub fn Sample::to_scalar(Self) -> Double raise EnviError
+
+#derive(@debug.Debug, @json.ToJson)
+pub struct SampleMismatch {
+  x : Int32
+  y : Int32
+  band : Int32
+  left : String
+  right : String
+}
 
 #derive(Eq, @debug.Debug)
 pub(all) enum SampleType {

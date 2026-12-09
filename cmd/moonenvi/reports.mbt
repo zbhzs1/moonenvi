@@ -116,3 +116,32 @@ fn report_stats(
   check_length(fd, header)
   println(quality_json(stat, component).stringify())
 }
+
+///|
+fn report_comparison(
+  lhs : String,
+  left : String,
+  rhs : String,
+  right : String,
+) -> Unit raise {
+  let a = read_header(lhs)
+  let b = read_header(rhs)
+  let a_fd = open_source(left)
+  defer close_source(a_fd)
+  let b_fd = open_source(right)
+  defer close_source(b_fd)
+  check_length(a_fd, a)
+  check_length(b_fd, b)
+  let report = @envi.compare_rasters(
+    a,
+    b,
+    (offset, count) => source_range(a_fd, offset, count),
+    (offset, count) => source_range(b_fd, offset, count),
+  )
+  check_length(a_fd, a)
+  check_length(b_fd, b)
+  println(@json.to_json(report).stringify())
+  if !report.equal() {
+    partial_failure()
+  }
+}

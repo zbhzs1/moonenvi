@@ -17,6 +17,7 @@ let help : String =
   #|  moonenvi crop <input.hdr> <input-data> <output.hdr> <output-data> <x> <y> <width> <height> <all|band,band,...>
   #|  moonenvi stats <input.hdr> <input-data> <band> [real|imaginary|magnitude]
   #|  moonenvi audit <manifest.json>
+  #|  moonenvi compare <left.hdr> <left-data> <right.hdr> <right-data>
 
 ///|
 extern "js" fn read_bounded(path : String, limit : Int32) -> Bytes =
@@ -202,6 +203,8 @@ fn run() -> Unit raise {
     ["validate", hdr, data] => report_validation(hdr, data, false)
     ["validate-strict", hdr, data] => report_validation(hdr, data, true)
     ["audit", manifest] => report_batch(manifest)
+    ["compare", lhs, left, rhs, right] =>
+      report_comparison(lhs, left, rhs, right)
     ["stats", hdr, data, band] => report_stats(hdr, data, band, "real")
     ["stats", hdr, data, band, component] =>
       report_stats(hdr, data, band, component)

@@ -150,6 +150,8 @@ def main():
                     cli("validate", converted_hdr, converted_data)
                     compare(before, converted_hdr, converted_data, layout, order)
                     compare_spectrum(converted_hdr, converted_data)
+                    report = json.loads(cli("compare", hdr, data, converted_hdr, converted_data))
+                    assert report["equal"] and int(report["compared_samples"]) == np.prod(before.shape)
             print(f"{stem}: default rewrite, six conversions and six spectra matched")
         existing = out / "existing.hdr"
         partial = out / "partial.bin"
