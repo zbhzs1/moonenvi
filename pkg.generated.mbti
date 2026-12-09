@@ -3,9 +3,14 @@ package "zbhzs1/moonenvi"
 
 import {
   "moonbitlang/core/debug",
+  "moonbitlang/core/json",
 }
 
 // Values
+pub fn audit_pair(String, Int64, policy? : AuditPolicy) -> AuditReport
+
+pub fn parse_audit_manifest(String, max_entries? : Int32) -> AuditManifest raise EnviError
+
 pub fn parse_header(String) -> Header raise EnviError
 
 pub fn parse_interleave(String) -> Interleave raise EnviError
@@ -21,8 +26,49 @@ pub suberror EnviError {
   PayloadLength(Int64, Int64)
   OutOfBounds
 }
+pub fn EnviError::diagnostic(Self) -> Diagnostic
 
 // Types and methods
+pub struct AuditEntry {
+  id : String
+  header_path : String
+  payload_path : String
+  policy : AuditPolicy
+}
+
+pub struct AuditItem {
+  id : String
+  report : AuditReport?
+  io_problem : String?
+}
+pub impl @json.ToJson for AuditItem
+
+pub struct AuditManifest {
+  entries : ReadOnlyArray[AuditEntry]
+}
+pub fn AuditManifest::run(Self, (String) -> String raise, (String) -> Int64 raise, (Error) -> String) -> BatchAudit
+
+#derive(@debug.Debug)
+pub(all) struct AuditPolicy {
+  expected_bands : Int32?
+  expected_type : SampleType?
+  required_fields : ReadOnlyArray[String]
+  require_wavelengths : Bool
+  require_map_info : Bool
+  max_file_bytes : Int64?
+}
+pub fn AuditPolicy::default() -> Self
+
+#derive(@debug.Debug)
+pub struct AuditReport {
+  header : Header?
+  file_bytes : Int64
+  expected_bytes : Int64?
+  problems : ReadOnlyArray[Diagnostic]
+}
+pub fn AuditReport::passed(Self) -> Bool
+pub impl @json.ToJson for AuditReport
+
 #derive(@debug.Debug)
 pub struct BandQuality {
   band : Int32
@@ -41,6 +87,13 @@ pub struct BandQuality {
   bad_band : Bool
 }
 
+#derive(@json.ToJson)
+pub struct BatchAudit {
+  passed : Int32
+  failed : Int32
+  pairs : Array[AuditItem]
+}
+
 #derive(Eq, @debug.Debug)
 pub(all) enum ByteOrder {
   LittleEndian
@@ -53,6 +106,14 @@ pub(all) enum Component {
   Imaginary
   Magnitude
 }
+
+#derive(@debug.Debug)
+pub struct Diagnostic {
+  code : String
+  field : String?
+  message : String
+}
+pub impl @json.ToJson for Diagnostic
 
 #derive(@debug.Debug)
 pub struct Extrema {
@@ -71,6 +132,7 @@ pub struct Header {
   byte_order : ByteOrder
   metadata : ReadOnlyArray[(String, String)]
 }
+pub fn Header::audit(Self, Int64, policy? : AuditPolicy) -> AuditReport
 pub fn Header::encode(Self) -> String
 pub fn Header::encode_samples(Self, (Int32, Int32, Int32) -> Sample raise, max_bytes? : Int32) -> Raster raise
 pub fn Header::file_size(Self) -> Int64 raise EnviError

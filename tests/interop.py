@@ -2,6 +2,8 @@
 
 import argparse
 import hashlib
+import json
+import shutil
 from pathlib import Path
 import subprocess
 import tempfile
@@ -88,6 +90,34 @@ def compare_crop(hdr, data, out, stem, image):
     ])
 
 
+def compare_quality(hdr, data, image):
+    values = image.open_memmap()[:, :, 0]
+    report = json.loads(cli("stats", hdr, data, 0))
+    assert int(report["visited"]) == values.size
+    assert int(report["valid"]) == values.size
+    assert report["minimum"]["value"] == np.min(values)
+    assert report["maximum"]["value"] == np.max(values)
+    np.testing.assert_allclose(report["mean"], np.mean(values))
+    np.testing.assert_allclose(report["standard_deviation"], np.std(values))
+
+
+def check_batch(hdr, data, root):
+    shutil.copyfile(hdr, root / "batch.hdr")
+    shutil.copyfile(data, root / "batch.bin")
+    (root / "short.bin").write_bytes(b"\x00")
+    manifest = root / "batch.json"
+    manifest.write_text(json.dumps({"version": 1, "pairs": [
+        {"id": "valid", "header": "batch.hdr", "payload": "batch.bin"},
+        {"id": "short", "header": "batch.hdr", "payload": "short.bin"},
+        {"id": "missing", "header": "missing.hdr", "payload": "batch.bin"},
+    ]}), encoding="utf-8")
+    report = json.loads(cli("audit", manifest, expected=1))
+    assert report["passed"] == 1 and report["failed"] == 2
+    assert report["pairs"][0]["report"]["ok"]
+    assert report["pairs"][1]["report"]["problems"][0]["code"] == "length_mismatch"
+    assert report["pairs"][2]["io_problem"] == "ENOENT"
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--fixtures", type=Path, default=ROOT / ".dev/upstream")
@@ -111,6 +141,7 @@ def main():
             rewritten_hdr.unlink()
             rewritten_data.unlink()
             compare_crop(hdr, data, out, stem, before)
+            compare_quality(hdr, data, before)
             for layout in ("bsq", "bil", "bip"):
                 for order, target in enumerate(("little", "big")):
                     converted_hdr = out / f"{stem}-{layout}-{target}.hdr"
@@ -130,6 +161,7 @@ def main():
         truncated.write_bytes(data.read_bytes()[:-1])
         cli("validate", hdr, truncated, expected=1)
         cli("spectrum", hdr, truncated, 0, 0, expected=1)
+        check_batch(hdr, data, out)
         print("Truncation rejected and existing outputs preserved")
 
 

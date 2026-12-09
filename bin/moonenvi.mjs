@@ -1,4 +1,5 @@
-import { closeSync, fstatSync, openSync, readSync, unlinkSync, writeFileSync, writeSync } from 'node:fs';
+import { closeSync, fstatSync, openSync, readSync, realpathSync, unlinkSync, writeFileSync, writeSync } from 'node:fs';
+import { dirname, isAbsolute, relative, resolve, sep } from 'node:path';
 
 let pendingTransfer;
 
@@ -116,9 +117,29 @@ function abandonTransfer() {
   }
 }
 
+function manifestEntry(manifest, entry, kind) {
+  try {
+    const root = realpathSync(dirname(resolve(manifest)));
+    const path = realpathSync(resolve(root, entry));
+    const inside = relative(root, path);
+    if (!inside || inside === '..' || inside.startsWith(`..${sep}`) || isAbsolute(inside)) {
+      throw new Error('Path resolves outside the manifest directory');
+    }
+    if (kind === 'header') {
+      return 'O' + new TextDecoder('utf-8', { fatal: true }).decode(read(path, 1048576));
+    }
+    const file = openSource(path);
+    try { return 'O' + sourceLength(file).toString(); }
+    finally { closeSync(file); }
+  } catch (error) {
+    return 'E' + (error.code ?? error.message);
+  }
+}
+
 globalThis.moonenviIO = {
   read, writePair, openSource, sourceLength, sourceRange, closeSource: closeSync,
   startTransfer, writeAt, finishTransfer,
+  manifestEntry,
 };
 try {
   await import('../_build/js/debug/build/cmd/moonenvi/moonenvi.js');

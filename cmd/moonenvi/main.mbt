@@ -3,6 +3,7 @@
 suberror CommandError {
   Usage
   InputLength(Int64, Int64)
+  InputIo(String)
 }
 
 ///|
@@ -14,6 +15,8 @@ let help : String =
   #|  moonenvi convert <input.hdr> <input-data> <output.hdr> <output-data> <bsq|bil|bip> <little|big>
   #|  moonenvi spectrum <input.hdr> <input-data> <x> <y>
   #|  moonenvi crop <input.hdr> <input-data> <output.hdr> <output-data> <x> <y> <width> <height> <all|band,band,...>
+  #|  moonenvi stats <input.hdr> <input-data> <band> [real|imaginary|magnitude]
+  #|  moonenvi audit <manifest.json>
 
 ///|
 extern "js" fn read_bounded(path : String, limit : Int32) -> Bytes =
@@ -39,6 +42,10 @@ extern "js" fn arg(i : Int32) -> String =
 ///|
 extern "js" fn error_message(message : String, code : Int32) -> Unit =
   #| (message, code) => { console.error(message); process.exitCode = code; }
+
+///|
+extern "js" fn partial_failure() -> Unit =
+  #| () => { process.exitCode = 1; }
 
 ///|
 extern "js" fn open_source(path : String) -> Int32 =
@@ -194,6 +201,10 @@ fn run() -> Unit raise {
   match Array::makei(argc(), arg)[:] {
     ["validate", hdr, data] => report_validation(hdr, data, false)
     ["validate-strict", hdr, data] => report_validation(hdr, data, true)
+    ["audit", manifest] => report_batch(manifest)
+    ["stats", hdr, data, band] => report_stats(hdr, data, band, "real")
+    ["stats", hdr, data, band, component] =>
+      report_stats(hdr, data, band, component)
     ["rewrite", hdr, data, output_hdr, output_data] => {
       let header = read_header(hdr)
       transfer(

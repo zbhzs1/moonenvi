@@ -252,24 +252,33 @@ fn crop_map(
 pub fn Header::validate_metadata(self : Header) -> Unit raise EnviError {
   for entry in self.metadata {
     let (key, value) = entry
-    if band_field(key) {
-      ignore(band_entries(self, key, value))
-      continue
-    }
-    match key {
-      "default bands" => ignore(default_bands(self, value))
-      "map info" => ignore(map_rotation(map_reference(value)))
-      "data ignore value" => ignore(number(key, value))
-      "reflectance scale factor" =>
-        if finite_number(key, value) <= 0.0 {
-          raise InvalidField(key, "scale factor must be positive")
-        }
-      "wavelength units" =>
-        if clean_text(value) == "" {
-          raise InvalidField(key, "expected a unit name")
-        }
-      _ => ()
-    }
+    self.validate_metadata_entry(key, value)
+  }
+}
+
+///|
+fn Header::validate_metadata_entry(
+  self : Header,
+  key : String,
+  value : String,
+) -> Unit raise EnviError {
+  if band_field(key) {
+    ignore(band_entries(self, key, value))
+    return
+  }
+  match key {
+    "default bands" => ignore(default_bands(self, value))
+    "map info" => ignore(map_rotation(map_reference(value)))
+    "data ignore value" => ignore(number(key, value))
+    "reflectance scale factor" =>
+      if finite_number(key, value) <= 0.0 {
+        raise InvalidField(key, "scale factor must be positive")
+      }
+    "wavelength units" =>
+      if clean_text(value) == "" {
+        raise InvalidField(key, "expected a unit name")
+      }
+    _ => ()
   }
 }
 
