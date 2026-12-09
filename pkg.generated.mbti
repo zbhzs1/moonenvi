@@ -17,6 +17,8 @@ pub fn parse_header(String) -> Header raise EnviError
 
 pub fn parse_interleave(String) -> Interleave raise EnviError
 
+pub fn parse_wavelength_unit(String) -> WavelengthUnit raise EnviError
+
 pub fn wire_hex(BytesView) -> String
 
 // Errors
@@ -72,6 +74,26 @@ pub struct AuditReport {
 }
 pub fn AuditReport::passed(Self) -> Bool
 pub impl @json.ToJson for AuditReport
+
+#derive(@debug.Debug)
+pub struct BandCatalog {
+  units : String?
+  entries : ReadOnlyArray[BandDescriptor]
+}
+pub fn BandCatalog::between(Self, Double, Double, WavelengthUnit, include_bad? : Bool) -> Array[Int32] raise EnviError
+pub fn BandCatalog::nearest(Self, Double, WavelengthUnit, include_bad? : Bool) -> BandDescriptor? raise EnviError
+pub impl @json.ToJson for BandCatalog
+
+#derive(@debug.Debug)
+pub struct BandDescriptor {
+  index : Int32
+  name : String?
+  wavelength : Double?
+  fwhm : Double?
+  bad : Bool
+  gain : Double?
+  offset : Double?
+}
 
 #derive(@debug.Debug)
 pub struct BandQuality {
@@ -146,6 +168,7 @@ pub struct Header {
   metadata : ReadOnlyArray[(String, String)]
 }
 pub fn Header::audit(Self, Int64, policy? : AuditPolicy) -> AuditReport
+pub fn Header::band_catalog(Self, max_bands? : Int32) -> BandCatalog raise EnviError
 pub fn Header::encode(Self) -> String
 pub fn Header::encode_samples(Self, (Int32, Int32, Int32) -> Sample raise, max_bytes? : Int32) -> Raster raise
 pub fn Header::file_size(Self) -> Int64 raise EnviError
@@ -156,6 +179,7 @@ pub fn Header::plan_transfer(Self, Interleave, ByteOrder, max_tile_bytes? : Int3
 pub fn Header::plan_window(Self, Window, bands? : ArrayView[Int32], limits? : WindowLimits) -> WindowPlan raise EnviError
 pub fn Header::read_spectrum(Self, Int32, Int32, (Int64, Int32) -> Bytes raise, max_bytes? : Int32) -> Bytes raise
 pub fn Header::sample_offset(Self, Int32, Int32, Int32) -> Int64 raise EnviError
+pub fn Header::spectrum_table(Self, Int32, Int32, (Int64, Int32) -> Bytes raise, options? : SpectrumOptions) -> SpectrumTable raise
 pub fn Header::validate_metadata(Self) -> Unit raise EnviError
 pub fn Header::whole_window(Self) -> Window
 
@@ -258,6 +282,35 @@ pub fn SampleType::code(Self) -> Int32
 pub fn SampleType::decode(Self, BytesView, ByteOrder) -> Sample raise EnviError
 pub fn SampleType::width(Self) -> Int32
 
+#derive(@debug.Debug)
+pub(all) struct SpectrumOptions {
+  include_bad : Bool
+  max_bytes : Int32
+  max_rows : Int32
+  apply_gain_offset : Bool
+}
+pub fn SpectrumOptions::default() -> Self
+
+pub struct SpectrumRow {
+  band : BandDescriptor
+  real : Double
+  imaginary : Double?
+  no_data : Bool
+  calibrated : Double?
+  original_bits : String
+}
+
+pub struct SpectrumTable {
+  x : Int32
+  y : Int32
+  units : String?
+  sample_type : SampleType
+  byte_order : ByteOrder
+  rows : ReadOnlyArray[SpectrumRow]
+}
+pub fn SpectrumTable::csv(Self) -> String
+pub impl @json.ToJson for SpectrumTable
+
 pub struct TransferPlan {
   output : Header
   tile_width : Int32
@@ -266,6 +319,14 @@ pub struct TransferPlan {
   // private fields
 }
 pub fn TransferPlan::execute(Self, (Int64, Int32) -> Bytes raise, (Int64, BytesView) -> Unit raise) -> Unit raise
+
+pub(all) enum WavelengthUnit {
+  Nanometers
+  Micrometers
+  Meters
+  Wavenumber
+}
+pub fn WavelengthUnit::nanometers(Self, Double) -> Double raise EnviError
 
 #derive(Eq, @debug.Debug)
 pub(all) struct Window {

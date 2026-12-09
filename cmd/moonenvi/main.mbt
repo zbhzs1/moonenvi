@@ -18,6 +18,8 @@ let help : String =
   #|  moonenvi stats <input.hdr> <input-data> <band> [real|imaginary|magnitude]
   #|  moonenvi audit <manifest.json>
   #|  moonenvi compare <left.hdr> <left-data> <right.hdr> <right-data>
+  #|  moonenvi bands <input.hdr> [<lower> <upper> <unit>]
+  #|  moonenvi extract <input.hdr> <input-data> <x> <y> <json|csv> [raw|calibrated|good]
 
 ///|
 extern "js" fn read_bounded(path : String, limit : Int32) -> Bytes =
@@ -203,6 +205,13 @@ fn run() -> Unit raise {
     ["validate", hdr, data] => report_validation(hdr, data, false)
     ["validate-strict", hdr, data] => report_validation(hdr, data, true)
     ["audit", manifest] => report_batch(manifest)
+    ["bands", hdr] => report_bands(hdr)
+    ["bands", hdr, lower, upper, units] =>
+      report_band_range(hdr, lower, upper, units)
+    ["extract", hdr, data, x, y, format] =>
+      export_spectrum(hdr, data, x, y, format, "raw")
+    ["extract", hdr, data, x, y, format, mode] =>
+      export_spectrum(hdr, data, x, y, format, mode)
     ["compare", lhs, left, rhs, right] =>
       report_comparison(lhs, left, rhs, right)
     ["stats", hdr, data, band] => report_stats(hdr, data, band, "real")

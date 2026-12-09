@@ -145,3 +145,66 @@ fn report_comparison(
     partial_failure()
   }
 }
+
+///|
+fn report_bands(header : String) -> Unit raise {
+  println(@json.to_json(read_header(header).band_catalog()).stringify())
+}
+
+///|
+fn report_band_range(
+  header : String,
+  lower : String,
+  upper : String,
+  units : String,
+) -> Unit raise {
+  let catalog = read_header(header).band_catalog()
+  let selected = catalog.between(
+    @string.parse_double(lower),
+    @string.parse_double(upper),
+    @envi.parse_wavelength_unit(units),
+  )
+  println(@json.to_json(selected).stringify())
+}
+
+///|
+extern "js" fn write_stdout(text : String) -> Unit =
+  #| text => { process.stdout.write(text); }
+
+///|
+fn export_spectrum(
+  hdr : String,
+  data : String,
+  sx : String,
+  sy : String,
+  format : String,
+  mode : String,
+) -> Unit raise {
+  if format != "json" && format != "csv" {
+    raise Usage
+  }
+  let defaults = @envi.SpectrumOptions::default()
+  let options = match mode {
+    "raw" => defaults
+    "calibrated" => { ..defaults, apply_gain_offset: true, }
+    "good" => { ..defaults, include_bad: false, }
+    _ => raise Usage
+  }
+  let (x, y) = (@string.parse_int(sx), @string.parse_int(sy))
+  let header = read_header(hdr)
+  let fd = open_source(data)
+  defer close_source(fd)
+  check_length(fd, header)
+  let table = header.spectrum_table(
+    x,
+    y,
+    (offset, count) => source_range(fd, offset, count),
+    options~,
+  )
+  check_length(fd, header)
+  if format == "csv" {
+    write_stdout(table.csv())
+  } else {
+    println(@json.to_json(table).stringify())
+  }
+}

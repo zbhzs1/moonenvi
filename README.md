@@ -28,6 +28,7 @@ node bin/moonenvi.mjs crop image.hdr image.img crop.hdr crop.img 3 4 5 6 2,0
 - `stats image.hdr image.img 0` reports source coordinates for extrema and per-band counts, mean and population standard deviation in JSON. Its optional complex component is `real`, `imaginary` or `magnitude`.
 - `audit manifest.json` checks a collection with paths relative to the manifest. For example, `{"version":1,"pairs":[{"id":"scene","header":"image.hdr","payload":"image.img"}]}`. The optional top-level `policy` supplies defaults that a pair can override. Supported keys are `expected_bands`, `expected_type`, `required_fields`, `require_wavelengths`, `require_map_info` and `max_file_bytes` (a decimal string). Any failed pair produces exit status 1 after the full report has been written.
 - `compare left.hdr left.img right.hdr right.img` verifies decoded-coordinate sample bits, header metadata and prefix bytes. Lay out the files in any supported storage order. It reports mismatch counts and a limited list of pixel coordinates in JSON.
+- `bands image.hdr` lists band metadata. Give it lower and upper wavelength bounds and a unit to select good bands in source order. `extract image.hdr image.img 3 4 csv` exports a typed pixel spectrum with the original sample bytes. Use `json` for JSON, `good` to omit bad bands or `calibrated` to include separately computed gain/offset values for real data.
 
 ## External round trips
 
