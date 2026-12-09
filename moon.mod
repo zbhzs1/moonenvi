@@ -6,4 +6,6 @@ readme = "README.md"
 
 license = "MIT"
 
-description = "ENVI raster exchange and bounded spectrum reads in MoonBit"
+repository = "https://github.com/zbhzs1/moonenvi"
+
+description = "ENVI raster exchange, bounded window and spectrum access, and quality checks in MoonBit"

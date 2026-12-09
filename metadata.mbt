@@ -150,6 +150,7 @@ fn default_bands(
 }
 
 ///|
+#derive(Debug)
 pub struct MapReference {
   projection : String
   sample : Double
@@ -225,19 +226,16 @@ fn crop_map(
   if map_rotation(reference) != 0.0 {
     raise Unsupported("cropping rotated map info")
   }
-  let east = reference.east +
-    (window.x.to_double() + 1.0 - reference.sample) * reference.pixel_width
-  let north = reference.north -
-    (window.y.to_double() + 1.0 - reference.line) * reference.pixel_height
-  if !east.is_finite() || !north.is_finite() {
-    raise InvalidField("map info", "crop origin exceeds the finite range")
-  }
+  let origin = reference.project({
+    x: window.x.to_double(),
+    y: window.y.to_double(),
+  })
   let items = [
     reference.projection,
     "1",
     "1",
-    "\{east}",
-    "\{north}",
+    "\{origin.east}",
+    "\{origin.north}",
     "\{reference.pixel_width}",
     "\{reference.pixel_height}",
   ]
@@ -283,14 +281,15 @@ fn Header::validate_metadata_entry(
 }
 
 ///|
-fn WindowPlan::remap_display(
-  self : WindowPlan,
+fn Header::remap_display(
+  self : Header,
+  selected : ReadOnlyArray[Int32],
   value : String,
 ) -> String? raise EnviError {
-  let display = default_bands(self.source, value)
+  let display = default_bands(self, value)
   let indices : Map[Int32, Int32] = Map([])
-  for i in 0..<self.band_count {
-    indices[self.selected[i]] = i + 1
+  for i in 0..<selected.length() {
+    indices[selected[i]] = i + 1
   }
   let updated = []
   for band in display {
@@ -305,13 +304,22 @@ fn WindowPlan::remap_display(
 ///|
 /// Returns the header that describes the bytes produced by this window plan.
 pub fn WindowPlan::output_header(self : WindowPlan) -> Header raise EnviError {
-  let source = self.source
+  self.source.crop_header(self.window, self.selected)
+}
+
+///|
+fn Header::crop_header(
+  source : Header,
+  window : Window,
+  selected : ReadOnlyArray[Int32],
+) -> Header raise EnviError {
   source.validate_metadata()
   let metadata = []
-  let spatial_change = self.window != source.whole_window()
-  let mut band_change = self.band_count != source.bands
-  for i in 0..<self.band_count {
-    if self.selected[i] != i {
+  let spatial_change = window != source.whole_window()
+  let band_count = selected.length()
+  let mut band_change = band_count != source.bands
+  for i in 0..<band_count {
+    if selected[i] != i {
       band_change = true
     }
   }
@@ -330,23 +338,23 @@ pub fn WindowPlan::output_header(self : WindowPlan) -> Header raise EnviError {
     }
     if band_change && band_field(key) {
       let items = band_entries(source, key, value)
-      let selection = Array::makei(self.band_count, i => items[self.selected[i]])
+      let selection = Array::makei(band_count, i => items[selected[i]])
       metadata.push((key, encode_list(selection[:])))
     } else if band_change && key == "default bands" {
-      if self.remap_display(value) is Some(updated) {
+      if source.remap_display(selected, value) is Some(updated) {
         metadata.push((key, updated))
       }
     } else if spatial_change && key == "map info" {
-      metadata.push((key, crop_map(map_reference(value), self.window)))
+      metadata.push((key, crop_map(map_reference(value), window)))
     } else {
       metadata.push(entry)
     }
   }
   {
     ..source,
-    samples: self.window.width,
-    lines: self.window.height,
-    bands: self.band_count,
+    samples: window.width,
+    lines: window.height,
+    bands: band_count,
     offset: 0L,
     interleave: Bsq,
     metadata: ReadOnlyArray::from_array(metadata),

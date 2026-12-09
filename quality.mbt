@@ -197,6 +197,7 @@ priv struct BandReadPlan {
   chunk_pixels : Int32
   read_width : Int32
   stride : Int32
+  requests : Int64
 }
 
 ///|
@@ -224,8 +225,8 @@ fn Header::quality_plan(
   stride +
   1L).to_int()
   let chunks_per_row = (window.width - 1) / chunk_pixels + 1
-  if chunks_per_row.to_int64() * window.height.to_int64() >
-    options.max_reads.to_int64() {
+  let requests = chunks_per_row.to_int64() * window.height.to_int64()
+  if requests > options.max_reads.to_int64() {
     raise InvalidField(
       "quality limits", "band inspection exceeds the configured read count",
     )
@@ -233,6 +234,7 @@ fn Header::quality_plan(
   {
     chunk_pixels,
     read_width,
+    requests,
     stride: if chunk_pixels == 1 {
       read_width
     } else {
@@ -276,6 +278,28 @@ pub fn Header::inspect_band(
   }
   let bad = self.band_text("bbl", band) == Some("0")
   let marker = self.ignore_marker(options.respect_ignore_value)
+  self.scan_band(window, read, options.component, plan, marker, {
+    index: band,
+    name: label,
+    wavelength,
+    bad,
+    fwhm: None,
+    gain: None,
+    offset: None,
+  })
+}
+
+///|
+fn Header::scan_band(
+  self : Header,
+  window : Window,
+  read : (Int64, Int32) -> Bytes raise,
+  component : Component,
+  plan : BandReadPlan,
+  marker : Double?,
+  descriptor : BandDescriptor,
+) -> BandQuality raise {
+  let band = descriptor.index
   let state = BandAccumulator::empty()
   for row in 0..<window.height {
     let y = window.y + row
@@ -296,7 +320,7 @@ pub fn Header::inspect_band(
           bytes[:],
           i * plan.stride,
         )
-        state.observe(sample, { x: x + i, y, }, options.component, marker)
+        state.observe(sample, { x: x + i, y, }, component, marker)
       }
       col += count
     }
@@ -326,10 +350,10 @@ pub fn Header::inspect_band(
     maximum: state.high,
     mean,
     stddev,
-    label,
-    wavelength,
+    label: descriptor.name,
+    wavelength: descriptor.wavelength,
     wavelength_units: self.lookup("wavelength units"),
-    bad_band: bad,
+    bad_band: descriptor.bad,
   }
 }
 

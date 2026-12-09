@@ -82,7 +82,30 @@ pub fn Header::plan_window(
   if window.height > limits.max_requests {
     raise InvalidField("window", "exceeds the configured range-request limit")
   }
-  let selected = match bands {
+  let selected = self.window_bands(bands, n)
+  let runs = self.window_runs(selected)
+  let requests = self.window_requests(window, n, runs.length())
+  if requests > limits.max_requests.to_int64() {
+    raise InvalidField("window", "exceeds the configured range-request limit")
+  }
+  {
+    window,
+    output_bytes: output_bytes.to_int(),
+    request_count: requests.to_int(),
+    band_count: n,
+    source: self,
+    selected,
+    runs,
+  }
+}
+
+///|
+fn Header::window_bands(
+  self : Header,
+  bands : ArrayView[Int32]?,
+  n : Int32,
+) -> ReadOnlyArray[Int32] raise EnviError {
+  match bands {
     Some(bands) => {
       let seen : Set[Int32] = Set([])
       let copy = Array(capacity=n)
@@ -100,6 +123,14 @@ pub fn Header::plan_window(
     }
     None => ReadOnlyArray::from_array(Array::makei(n, i => i))
   }
+}
+
+///|
+fn Header::window_runs(
+  self : Header,
+  selected : ReadOnlyArray[Int32],
+) -> ReadOnlyArray[(Int32, Int32)] {
+  let n = selected.length()
   let runs = []
   if self.interleave == Bip {
     let mut start = 0
@@ -111,25 +142,24 @@ pub fn Header::plan_window(
     }
     runs.push((start, n - start))
   }
-  let source_order = self.interleave == Bip &&
-    runs.length() == 1 &&
-    n == self.bands
-  let requests = match self.interleave {
-    Bip if source_order => window.height.to_int64()
-    Bip => mul_size(pixels, runs.length().to_int64())
+  ReadOnlyArray::from_array(runs)
+}
+
+///|
+fn Header::window_requests(
+  self : Header,
+  window : Window,
+  n : Int32,
+  runs : Int32,
+) -> Int64 raise EnviError {
+  match self.interleave {
+    Bip if n == self.bands && runs == 1 => window.height.to_int64()
+    Bip =>
+      mul_size(
+        window.width.to_int64() * window.height.to_int64(),
+        runs.to_int64(),
+      )
     Bsq | Bil => mul_size(n.to_int64(), window.height.to_int64())
-  }
-  if requests > limits.max_requests.to_int64() {
-    raise InvalidField("window", "exceeds the configured range-request limit")
-  }
-  {
-    window,
-    output_bytes: output_bytes.to_int(),
-    request_count: requests.to_int(),
-    band_count: n,
-    source: self,
-    selected,
-    runs: ReadOnlyArray::from_array(runs),
   }
 }
 

@@ -54,23 +54,6 @@ function create(path, bytes, created) {
   }
 }
 
-function writePair(header, text, data, payload) {
-  const created = [];
-  try {
-    create(data, payload, created);
-    create(header, text, created);
-  } catch (error) {
-    for (const path of created.reverse()) {
-      try {
-        unlinkSync(path);
-      } catch (cleanupError) {
-        console.error(`Unable to remove partial output ${path}: ${cleanupError.message}`);
-      }
-    }
-    throw error;
-  }
-}
-
 function startTransfer(path, size) {
   if (size > BigInt(Number.MAX_SAFE_INTEGER)) throw new Error('Output exceeds the file-position limit');
   if (pendingTransfer) throw new Error('Another transfer is already open');
@@ -137,7 +120,7 @@ function manifestEntry(manifest, entry, kind) {
 }
 
 globalThis.moonenviIO = {
-  read, writePair, openSource, sourceLength, sourceRange, closeSource: closeSync,
+  read, openSource, sourceLength, sourceRange, closeSource: closeSync,
   startTransfer, writeAt, finishTransfer,
   manifestEntry,
 };

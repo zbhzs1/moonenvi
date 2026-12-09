@@ -71,6 +71,7 @@ pub fn Header::band_catalog(
 }
 
 ///|
+#derive(Debug)
 pub(all) enum WavelengthUnit {
   Nanometers
   Micrometers

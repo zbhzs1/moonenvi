@@ -1,6 +1,7 @@
 """Verify public CLI outputs with an independent ENVI reader."""
 
 import argparse
+import csv
 import hashlib
 import json
 import shutil
@@ -79,7 +80,7 @@ def compare_crop(hdr, data, out, stem, image):
     cli("validate-strict", out_hdr, out_data)
     cropped = envi.open(str(out_hdr), str(out_data))
     expected = image.open_memmap()[4:10, 3:8, ordered]
-    np.testing.assert_array_equal(cropped.open_memmap(), expected)
+    np.testing.assert_array_equal(np.array(cropped.open_memmap(), copy=True), expected)
     assert cropped.metadata["band names"] == [image.metadata["band names"][i] for i in ordered]
     source = image.metadata["map info"]
     target = cropped.metadata["map info"]
@@ -88,6 +89,15 @@ def compare_crop(hdr, data, out, stem, image):
         float(source[3]) + (4 - float(source[1])) * float(source[5]),
         float(source[4]) - (5 - float(source[2])) * float(source[6]),
     ])
+    northwest = json.loads(cli("grid", hdr, "project", 3, 4))
+    southeast = json.loads(cli("grid", hdr, "project", 7, 9))
+    inverse = json.loads(cli("grid", hdr, "unproject", northwest["east"], northwest["north"]))
+    np.testing.assert_allclose([inverse["x"], inverse["y"]], [3, 4])
+    map_hdr = out / f"{stem}-map.hdr"
+    map_data = map_hdr.with_suffix(".bin")
+    cli("crop-map", hdr, data, map_hdr, map_data, northwest["east"], southeast["north"],
+        southeast["east"], northwest["north"], ",".join(map(str, ordered)))
+    np.testing.assert_array_equal(np.array(envi.open(str(map_hdr), str(map_data)).open_memmap(), copy=True), expected)
 
 
 def compare_quality(hdr, data, image):
@@ -116,6 +126,79 @@ def check_batch(hdr, data, root):
     assert report["pairs"][0]["report"]["ok"]
     assert report["pairs"][1]["report"]["problems"][0]["code"] == "length_mismatch"
     assert report["pairs"][2]["io_problem"] == "ENOENT"
+
+
+def check_wire_types(root):
+    prefix = b"\x00ENVI\xff\x01"
+    types = {1: "u1", 2: "i2", 3: "i4", 4: "f4", 5: "f8", 6: "c8", 9: "c16", 12: "u2", 13: "u4"}
+    rng = np.random.default_rng(1209)
+    for code, kind in types.items():
+        dtype = np.dtype(kind)
+        bits = bytearray(rng.bytes(24 * dtype.itemsize))
+        if dtype.kind in "fc":
+            lane = dtype.itemsize // (2 if dtype.kind == "c" else 1)
+            words = np.frombuffer(bits, dtype=f"<u{lane}")
+            exponent = 0x7FC00000 if lane == 4 else 0x7FF8000000000000
+            words[:3] = [exponent | 0x1234, 1 << (lane * 8 - 1), 0]
+        values = np.frombuffer(bits, dtype=dtype.newbyteorder("<")).reshape(2, 4, 3)
+        for endian, source_order in enumerate(("little", "big")):
+            letter = "<" if endian == 0 else ">"
+            source = values.astype(dtype.newbyteorder(letter), copy=False)
+            hdr = root / f"type-{code}-{endian}.hdr"
+            data = hdr.with_suffix(".raw")
+            envi.write_envi_header(str(hdr), {
+                "samples": 4, "lines": 2, "bands": 3, "file type": "ENVI Standard",
+                "data type": code, "interleave": "bil", "header offset": len(prefix),
+                "byte order": endian, "band names": ["first", "second", "third"],
+            })
+            data.write_bytes(prefix + source.transpose(0, 2, 1).tobytes())
+            cli("validate-strict", hdr, data)
+            for method, layout, order in (("rewrite", "bil", source_order),
+                                           ("convert", "bip", "big" if endian == 0 else "little")):
+                out_hdr = hdr.with_suffix(f".{method}.hdr")
+                out_data = out_hdr.with_suffix(".raw")
+                args = (layout, order) if method == "convert" else ()
+                cli(method, hdr, data, out_hdr, out_data, *args)
+                cli("validate-strict", out_hdr, out_data)
+                actual = np.array(envi.open(str(out_hdr), str(out_data)).open_memmap(), copy=True)
+                assert actual.dtype.str == np.dtype(kind).newbyteorder(
+                    ">" if order == "big" else "<").str
+                wire = actual.tobytes(order="C")
+                assert wire == values.astype(actual.dtype, copy=False).tobytes(order="C")
+                assert out_data.read_bytes()[:len(prefix)] == prefix
+                expected_hex = actual[0, 0, :].tobytes().hex()
+                assert cli("spectrum", out_hdr, out_data, 0, 0).strip().endswith("bytes=" + expected_hex)
+                assert json.loads(cli("compare", hdr, data, out_hdr, out_data))["equal"]
+    print("Nine types in both source byte orders matched independent payloads, including nonzero prefixes and IEEE payload bits")
+
+
+def check_spectral_metadata(root):
+    hdr, data = root / "spectral.hdr", root / "spectral.bin"
+    values = np.array([[[30, -9999, 6]]], dtype="<i2")
+    envi.write_envi_header(str(hdr), {
+        "samples": 1, "lines": 1, "bands": 3, "file type": "ENVI Standard",
+        "data type": 2, "interleave": "bip", "header offset": 0, "byte order": 0,
+        "band names": ["Red", "Green", 'Blue "visible"'], "wavelength": [0.65, 0.55, 0.47],
+        "wavelength units": "Micrometers", "fwhm": [0.03, 0.02, 0.01], "bbl": [1, 0, 1],
+        "data ignore value": -9999, "data gain values": [0.5, 0.1, 2], "data offset values": [1, 2, -3],
+    })
+    data.write_bytes(values.tobytes())
+    cli("validate-strict", hdr, data)
+    assert json.loads(cli("bands", hdr, 465, 660, "nm")) == [0, 2]
+    result = json.loads(cli("extract", hdr, data, 0, 0, "json", "calibrated"))
+    assert [row["calibrated"] for row in result["spectrum"]] == [16, None, 9]
+    assert [row["no_data"] for row in result["spectrum"]] == [False, True, False]
+    expected = [values[0, 0, i:i+1].tobytes().hex() for i in (0, 2)]
+    csv_rows = list(csv.DictReader(cli("extract", hdr, data, 0, 0, "csv", "good").splitlines()))
+    assert [row["wire_hex"] for row in csv_rows] == expected
+    assert csv_rows[1]["name"] == 'Blue "visible"'
+    scan = json.loads(cli("scan", hdr, data, "all"))
+    assert scan["total_samples"] == "3" and scan["no_data_samples"] == "1"
+    assert [band["band"] for band in json.loads(cli("scan", hdr, data, "good"))["bands"]] == [0, 2]
+    resampled = json.loads(cli("resample", hdr, data, 0, 0, 470, 650, 3, "nm", "calibrated"))
+    assert [row["status"] for row in resampled["values"]] == ["exact", "invalid_endpoint", "exact"]
+    assert [row["value"] for row in resampled["values"]] == [9, None, 16]
+    print("Band selection, CSV quoting, calibration and NoData checked")
 
 
 def main():
@@ -164,6 +247,8 @@ def main():
         cli("validate", hdr, truncated, expected=1)
         cli("spectrum", hdr, truncated, 0, 0, expected=1)
         check_batch(hdr, data, out)
+        check_wire_types(out)
+        check_spectral_metadata(out)
         print("Truncation rejected and existing outputs preserved")
 
 

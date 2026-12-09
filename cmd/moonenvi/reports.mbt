@@ -91,18 +91,23 @@ fn quality_json(stat : @envi.BandQuality, component : String) -> Json {
 }
 
 ///|
+fn parse_component(component : String) -> @envi.Component raise CommandError {
+  match component {
+    "real" => Real
+    "imaginary" => Imaginary
+    "magnitude" => Magnitude
+    _ => raise Usage
+  }
+}
+
+///|
 fn report_stats(
   hdr : String,
   data : String,
   band : String,
   component : String,
 ) -> Unit raise {
-  let which : @envi.Component = match component {
-    "real" => Real
-    "imaginary" => Imaginary
-    "magnitude" => Magnitude
-    _ => raise Usage
-  }
+  let which = parse_component(component)
   let header = read_header(hdr)
   let fd = open_source(data)
   defer close_source(fd)
@@ -115,6 +120,55 @@ fn report_stats(
   )
   check_length(fd, header)
   println(quality_json(stat, component).stringify())
+}
+
+///|
+fn report_scan(
+  hdr : String,
+  data : String,
+  bands : String,
+  component : String,
+) -> Unit raise {
+  if bands != "all" && bands != "good" {
+    raise Usage
+  }
+  let quality = {
+    ..@envi.QualityOptions::default(),
+    component: parse_component(component),
+  }
+  let options = {
+    ..@envi.ScanOptions::default(),
+    quality,
+    include_bad: bands == "all",
+  }
+  let header = read_header(hdr)
+  let fd = open_source(data)
+  defer close_source(fd)
+  check_length(fd, header)
+  let result = header.scan_quality(
+    header.whole_window(),
+    (offset, count) => source_range(fd, offset, count),
+    options~,
+  )
+  check_length(fd, header)
+  let reports = []
+  for band in result.bands {
+    reports.push(quality_json(band, component))
+  }
+  println(
+    Json::object(
+      Map([
+        ("read_requests", Json::string(result.read_requests.to_string())),
+        ("skipped_bad", @json.to_json(result.skipped_bad)),
+        ("total_samples", Json::string(result.total_samples.to_string())),
+        ("valid_samples", Json::string(result.valid_samples.to_string())),
+        ("no_data_samples", Json::string(result.no_data_samples.to_string())),
+        ("nan_samples", Json::string(result.nan_samples.to_string())),
+        ("infinite_samples", Json::string(result.infinite_samples.to_string())),
+        ("bands", Json::array(reports)),
+      ]),
+    ).stringify(),
+  )
 }
 
 ///|
@@ -149,6 +203,39 @@ fn report_comparison(
 ///|
 fn report_bands(header : String) -> Unit raise {
   println(@json.to_json(read_header(header).band_catalog()).stringify())
+}
+
+///|
+fn report_grid(hdr : String) -> Unit raise {
+  let grid = read_header(hdr).map_grid()
+  let bounds = grid.sample_bounds()
+  let report = Json::object(
+    Map([
+      ("projection", Json::string(grid.reference.projection)),
+      ("columns", @json.to_json(grid.columns)),
+      ("rows", @json.to_json(grid.rows)),
+      ("sample_bounds", @json.to_json(bounds)),
+    ]),
+  )
+  println(report.stringify())
+}
+
+///|
+fn map_coordinates(
+  hdr : String,
+  mode : String,
+  first : String,
+  second : String,
+) -> Unit raise {
+  let grid = read_header(hdr).map_grid()
+  let a = @string.parse_double(first)
+  let b = @string.parse_double(second)
+  let report = match mode {
+    "project" => @json.to_json(grid.project({ x: a, y: b, }))
+    "unproject" => @json.to_json(grid.unproject({ east: a, north: b, }))
+    _ => raise Usage
+  }
+  println(report.stringify())
 }
 
 ///|
@@ -190,6 +277,22 @@ fn export_spectrum(
     "good" => { ..defaults, include_bad: false, }
     _ => raise Usage
   }
+  let table = load_spectrum(hdr, data, sx, sy, options)
+  if format == "csv" {
+    write_stdout(table.csv())
+  } else {
+    println(@json.to_json(table).stringify())
+  }
+}
+
+///|
+fn load_spectrum(
+  hdr : String,
+  data : String,
+  sx : String,
+  sy : String,
+  options : @envi.SpectrumOptions,
+) -> @envi.SpectrumTable raise {
   let (x, y) = (@string.parse_int(sx), @string.parse_int(sy))
   let header = read_header(hdr)
   let fd = open_source(data)
@@ -202,9 +305,51 @@ fn export_spectrum(
     options~,
   )
   check_length(fd, header)
-  if format == "csv" {
-    write_stdout(table.csv())
-  } else {
-    println(@json.to_json(table).stringify())
+  table
+}
+
+///|
+fn report_resample(args : ArrayView[String]) -> Unit raise {
+  guard args is [hdr, data, x, y, first, last, count, unit, .. rest] else {
+    raise Usage
+  }
+  let default = @envi.ResampleOptions::default()
+  let options = match rest {
+    [] => default
+    [mode] => { ..default, mode: resample_mode(mode), }
+    [mode, gap] =>
+      {
+        ..default,
+        mode: resample_mode(mode),
+        max_gap_nm: Some(@string.parse_double(gap)),
+      }
+    _ => raise Usage
+  }
+  let targets = @envi.regular_wavelength_grid(
+    @string.parse_double(first),
+    @string.parse_double(last),
+    @string.parse_int(count),
+  )
+  let spectrum = load_spectrum(
+    hdr,
+    data,
+    x,
+    y,
+    @envi.SpectrumOptions::default(),
+  )
+  let result = spectrum.resample(
+    targets[:],
+    @envi.parse_wavelength_unit(unit),
+    options~,
+  )
+  println(@json.to_json(result).stringify())
+}
+
+///|
+fn resample_mode(value : String) -> @envi.ResampleMode raise CommandError {
+  match value {
+    "raw" => Raw
+    "calibrated" => GainOffset
+    _ => raise Usage
   }
 }

@@ -16,23 +16,18 @@ let help : String =
   #|  moonenvi spectrum <input.hdr> <input-data> <x> <y>
   #|  moonenvi crop <input.hdr> <input-data> <output.hdr> <output-data> <x> <y> <width> <height> <all|band,band,...>
   #|  moonenvi stats <input.hdr> <input-data> <band> [real|imaginary|magnitude]
+  #|  moonenvi scan <input.hdr> <input-data> <all|good> [real|imaginary|magnitude]
   #|  moonenvi audit <manifest.json>
   #|  moonenvi compare <left.hdr> <left-data> <right.hdr> <right-data>
   #|  moonenvi bands <input.hdr> [<lower> <upper> <unit>]
   #|  moonenvi extract <input.hdr> <input-data> <x> <y> <json|csv> [raw|calibrated|good]
+  #|  moonenvi grid <input.hdr> [<project|unproject> <first> <second>]
+  #|  moonenvi resample <input.hdr> <input-data> <x> <y> <first> <last> <count> <unit> [raw|calibrated [max-gap-nm]]
+  #|  moonenvi crop-map <input.hdr> <input-data> <output.hdr> <output-data> <west> <south> <east> <north> <all|band,band,...>
 
 ///|
 extern "js" fn read_bounded(path : String, limit : Int32) -> Bytes =
   #| (path, limit) => globalThis.moonenviIO.read(path, limit)
-
-///|
-extern "js" fn write_pair(
-  header : String,
-  text : Bytes,
-  data : String,
-  payload : Bytes,
-) -> Unit =
-  #| (header, text, data, payload) => globalThis.moonenviIO.writePair(header, text, data, payload)
 
 ///|
 extern "js" fn argc() -> Int32 =
@@ -108,27 +103,32 @@ fn report_validation(hdr : String, data : String, strict : Bool) -> Unit raise {
 
 ///|
 fn crop(
-  hdr : String,
+  header : @envi.Header,
   data : String,
+  output_hdr : String,
+  output_data : String,
   window : @envi.Window,
   bands : String,
-) -> @envi.Raster raise {
-  let header = read_header(hdr)
+) -> Unit raise {
   let plan = if bands == "all" {
-    header.plan_window(window)
+    header.plan_crop_transfer(window)
   } else {
     let index = bands
       .split(",")
       .to_array()
       .map(piece => @string.parse_int(piece))
-    header.plan_window(window, bands=index[:])
+    header.plan_crop_transfer(window, bands=index[:])
   }
   let fd = open_source(data)
   defer close_source(fd)
   check_length(fd, header)
-  let raster = plan.crop((offset, count) => source_range(fd, offset, count))
+  start_transfer(output_data, plan.output.file_size())
+  plan.execute((offset, count) => source_range(fd, offset, count), (
+    offset,
+    bytes,
+  ) => write_at(offset, bytes.to_owned()))
   check_length(fd, header)
-  raster
+  finish_transfer(output_hdr, @utf8.encode(plan.output.encode()))
 }
 
 ///|
@@ -190,16 +190,6 @@ fn parse_order(value : String) -> @envi.ByteOrder raise CommandError {
 }
 
 ///|
-fn save(raster : @envi.Raster, header : String, data : String) -> Unit {
-  write_pair(
-    header,
-    @utf8.encode(raster.header().encode()),
-    data,
-    raster.payload(),
-  )
-}
-
-///|
 fn run() -> Unit raise {
   match Array::makei(argc(), arg)[:] {
     ["validate", hdr, data] => report_validation(hdr, data, false)
@@ -208,6 +198,10 @@ fn run() -> Unit raise {
     ["bands", hdr] => report_bands(hdr)
     ["bands", hdr, lower, upper, units] =>
       report_band_range(hdr, lower, upper, units)
+    ["grid", hdr] => report_grid(hdr)
+    ["resample", .. arguments] => report_resample(arguments)
+    ["grid", hdr, mode, first, second] =>
+      map_coordinates(hdr, mode, first, second)
     ["extract", hdr, data, x, y, format] =>
       export_spectrum(hdr, data, x, y, format, "raw")
     ["extract", hdr, data, x, y, format, mode] =>
@@ -217,6 +211,9 @@ fn run() -> Unit raise {
     ["stats", hdr, data, band] => report_stats(hdr, data, band, "real")
     ["stats", hdr, data, band, component] =>
       report_stats(hdr, data, band, component)
+    ["scan", hdr, data, bands] => report_scan(hdr, data, bands, "real")
+    ["scan", hdr, data, bands, component] =>
+      report_scan(hdr, data, bands, component)
     ["rewrite", hdr, data, output_hdr, output_data] => {
       let header = read_header(hdr)
       transfer(
@@ -243,7 +240,29 @@ fn run() -> Unit raise {
         width: @string.parse_int(width),
         height: @string.parse_int(height),
       }
-      save(crop(hdr, data, window, bands), output_hdr, output_data)
+      crop(read_header(hdr), data, output_hdr, output_data, window, bands)
+    }
+    [
+      "crop-map",
+      hdr,
+      data,
+      output_hdr,
+      output_data,
+      west,
+      south,
+      east,
+      north,
+      bands,
+    ] => {
+      let header = read_header(hdr)
+      let bounds : @envi.MapBounds = {
+        west: @string.parse_double(west),
+        south: @string.parse_double(south),
+        east: @string.parse_double(east),
+        north: @string.parse_double(north),
+      }
+      let window = header.map_grid().window(bounds)
+      crop(header, data, output_hdr, output_data, window, bands)
     }
     _ => raise Usage
   }
