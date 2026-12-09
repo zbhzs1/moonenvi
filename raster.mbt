@@ -122,10 +122,7 @@ pub fn Raster::convert_layout(
     output[i] = self.bytes[i]
   }
   let width = source.sample_type.width()
-  let lane = match source.sample_type {
-    Complex32 | Complex64 => width / 2
-    _ => width
-  }
+  let lane = source.sample_type.endian_lane_width()
   let swap = byte_order != source.byte_order
   for y in 0..<source.lines {
     for x in 0..<source.samples {
