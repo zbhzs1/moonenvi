@@ -1,0 +1,82 @@
+// Generated using `moon info`, DON'T EDIT IT
+package "zbhzs1/moonenvi"
+
+import {
+  "moonbitlang/core/debug",
+}
+
+// Values
+pub fn parse_header(String) -> Header raise EnviError
+
+pub fn parse_interleave(String) -> Interleave raise EnviError
+
+// Errors
+#derive(@debug.Debug)
+pub suberror EnviError {
+  InvalidHeader(Int32, String)
+  InvalidField(String, String)
+  MissingField(String)
+  Unsupported(String)
+  SizeOverflow
+  PayloadLength(Int64, Int64)
+  OutOfBounds
+}
+
+// Types and methods
+#derive(Eq, @debug.Debug)
+pub(all) enum ByteOrder {
+  LittleEndian
+  BigEndian
+}
+
+#derive(@debug.Debug)
+pub struct Header {
+  samples : Int32
+  lines : Int32
+  bands : Int32
+  offset : Int64
+  sample_type : SampleType
+  interleave : Interleave
+  byte_order : ByteOrder
+  metadata : ReadOnlyArray[(String, String)]
+}
+pub fn Header::encode(Self) -> String
+pub fn Header::file_size(Self) -> Int64 raise EnviError
+pub fn Header::read_spectrum(Self, Int32, Int32, (Int64, Int32) -> Bytes raise, max_bytes? : Int32) -> Bytes raise
+pub fn Header::sample_offset(Self, Int32, Int32, Int32) -> Int64 raise EnviError
+
+#derive(Eq, @debug.Debug)
+pub(all) enum Interleave {
+  Bsq
+  Bil
+  Bip
+}
+pub fn Interleave::name(Self) -> String
+
+pub struct Raster {
+  // private fields
+}
+pub fn Raster::convert_layout(Self, Interleave, ByteOrder) -> Self
+pub fn Raster::header(Self) -> Header
+pub fn Raster::open(String, Bytes) -> Self raise EnviError
+pub fn Raster::payload(Self) -> Bytes
+pub fn Raster::sample(Self, Int32, Int32, Int32) -> BytesView raise EnviError
+
+#derive(Eq, @debug.Debug)
+pub enum SampleType {
+  UInt8
+  Int16
+  Int32
+  Float32
+  Float64
+  Complex32
+  Complex64
+  UInt16
+  UInt32
+}
+pub fn SampleType::code(Self) -> Int32
+pub fn SampleType::width(Self) -> Int32
+
+// Type aliases
+
+// Traits
