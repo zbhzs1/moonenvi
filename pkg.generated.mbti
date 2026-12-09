@@ -42,8 +42,10 @@ pub struct Header {
 }
 pub fn Header::encode(Self) -> String
 pub fn Header::file_size(Self) -> Int64 raise EnviError
+pub fn Header::plan_window(Self, Window, bands? : ArrayView[Int32], limits? : WindowLimits) -> WindowPlan raise EnviError
 pub fn Header::read_spectrum(Self, Int32, Int32, (Int64, Int32) -> Bytes raise, max_bytes? : Int32) -> Bytes raise
 pub fn Header::sample_offset(Self, Int32, Int32, Int32) -> Int64 raise EnviError
+pub fn Header::whole_window(Self) -> Window
 
 #derive(Eq, @debug.Debug)
 pub(all) enum Interleave {
@@ -60,6 +62,7 @@ pub fn Raster::convert_layout(Self, Interleave, ByteOrder) -> Self
 pub fn Raster::header(Self) -> Header
 pub fn Raster::open(String, Bytes) -> Self raise EnviError
 pub fn Raster::payload(Self) -> Bytes
+pub fn Raster::read_window(Self, Window, bands? : ArrayView[Int32], limits? : WindowLimits) -> Bytes raise
 pub fn Raster::sample(Self, Int32, Int32, Int32) -> BytesView raise EnviError
 
 #derive(Eq, @debug.Debug)
@@ -76,6 +79,31 @@ pub enum SampleType {
 }
 pub fn SampleType::code(Self) -> Int32
 pub fn SampleType::width(Self) -> Int32
+
+#derive(Eq, @debug.Debug)
+pub(all) struct Window {
+  x : Int32
+  y : Int32
+  width : Int32
+  height : Int32
+}
+
+#derive(Eq, @debug.Debug)
+pub(all) struct WindowLimits {
+  max_bytes : Int32
+  max_requests : Int32
+}
+pub fn WindowLimits::default() -> Self
+
+pub struct WindowPlan {
+  window : Window
+  output_bytes : Int32
+  request_count : Int32
+  band_count : Int32
+  // private fields
+}
+pub fn WindowPlan::read(Self, (Int64, Int32) -> Bytes raise) -> Bytes raise
+pub fn WindowPlan::source_band(Self, Int32) -> Int32 raise EnviError
 
 // Type aliases
 
