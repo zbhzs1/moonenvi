@@ -23,10 +23,41 @@ pub suberror EnviError {
 }
 
 // Types and methods
+#derive(@debug.Debug)
+pub struct BandQuality {
+  band : Int32
+  visited : Int64
+  valid : Int64
+  no_data : Int64
+  nan : Int64
+  infinite : Int64
+  minimum : Extrema?
+  maximum : Extrema?
+  mean : Double?
+  stddev : Double?
+  label : String?
+  wavelength : Double?
+  wavelength_units : String?
+  bad_band : Bool
+}
+
 #derive(Eq, @debug.Debug)
 pub(all) enum ByteOrder {
   LittleEndian
   BigEndian
+}
+
+#derive(Eq, @debug.Debug)
+pub(all) enum Component {
+  Real
+  Imaginary
+  Magnitude
+}
+
+#derive(@debug.Debug)
+pub struct Extrema {
+  value : Double
+  position : PixelPosition
 }
 
 #derive(@debug.Debug)
@@ -43,6 +74,7 @@ pub struct Header {
 pub fn Header::encode(Self) -> String
 pub fn Header::encode_samples(Self, (Int32, Int32, Int32) -> Sample raise, max_bytes? : Int32) -> Raster raise
 pub fn Header::file_size(Self) -> Int64 raise EnviError
+pub fn Header::inspect_band(Self, Window, Int32, (Int64, Int32) -> Bytes raise, options? : QualityOptions) -> BandQuality raise
 pub fn Header::lookup(Self, String) -> String?
 pub fn Header::map_reference(Self) -> MapReference? raise EnviError
 pub fn Header::plan_transfer(Self, Interleave, ByteOrder, max_tile_bytes? : Int32) -> TransferPlan raise EnviError
@@ -71,12 +103,28 @@ pub struct MapReference {
   // private fields
 }
 
+#derive(Eq, @debug.Debug)
+pub struct PixelPosition {
+  x : Int32
+  y : Int32
+}
+
+#derive(@debug.Debug)
+pub(all) struct QualityOptions {
+  component : Component
+  max_chunk_bytes : Int32
+  max_reads : Int32
+  respect_ignore_value : Bool
+}
+pub fn QualityOptions::default() -> Self
+
 pub struct Raster {
   // private fields
 }
 pub fn Raster::convert_layout(Self, Interleave, ByteOrder) -> Self
 pub fn Raster::get_sample(Self, Int32, Int32, Int32) -> Sample raise EnviError
 pub fn Raster::header(Self) -> Header
+pub fn Raster::inspect_band(Self, Window, Int32, options? : QualityOptions) -> BandQuality raise
 pub fn Raster::open(String, Bytes) -> Self raise EnviError
 pub fn Raster::payload(Self) -> Bytes
 pub fn Raster::read_window(Self, Window, bands? : ArrayView[Int32], limits? : WindowLimits) -> Bytes raise
