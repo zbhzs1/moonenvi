@@ -22,7 +22,7 @@ node bin/moonenvi.mjs crop image.hdr image.img crop.hdr crop.img 3 4 5 6 2,0
 
 - ENVI Standard BSQ, BIL and BIP. Structural fields are required and sizes are checked against the payload, including nonzero offsets.
 - Data types 1, 2, 3, 4, 5, 6, 9, 12 and 13. Complex endian conversion treats real and imaginary components separately. Compression and type codes 14 and 15 are outside this initial profile.
-- Validation checks header structure, supported layout and exact payload length. Unknown metadata fields remain available and are encoded again. The CLI's initial limit is 1 MiB for a UTF-8 header and 256 MiB for a raster payload.
+- Validation checks header structure, supported layout and exact payload length. Unknown metadata fields remain available and are encoded again. The CLI limits UTF-8 headers to 1 MiB. Full rewrites and conversions use 4 MiB tiles and preserve any prefix bytes before the first sample. Use a separate output pair. If a command fails normally, the CLI discards the partial output.
 - `spectrum` reads just the band samples at a zero-based `(x, y)` pixel. It prints the ENVI sample type, byte order, band count and sample bytes as hex. Its output-byte budget is 1 MiB, it uses 64-bit file offsets, and the full-payload memory limit does not apply. BIP reads adjacent bands in one range.
 - `crop` takes zero-based window coordinates and zero-based band indices. Pass `all` for all bands. It exports BSQ with the original byte order, remaps recognized band metadata, and updates a north-up map tie point. Unsupported positioning models raise a diagnostic before export. `validate-strict` also checks recognized header metadata. Both validation commands check the file length without reading the full payload.
 

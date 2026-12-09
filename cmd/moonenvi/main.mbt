@@ -57,6 +57,18 @@ extern "js" fn close_source(fd : Int32) -> Unit =
   #| fd => globalThis.moonenviIO.closeSource(fd)
 
 ///|
+extern "js" fn start_transfer(path : String, size : Int64) -> Unit =
+  #| (path, size) => globalThis.moonenviIO.startTransfer(path, size)
+
+///|
+extern "js" fn write_at(offset : Int64, bytes : Bytes) -> Unit =
+  #| (offset, bytes) => globalThis.moonenviIO.writeAt(offset, bytes)
+
+///|
+extern "js" fn finish_transfer(path : String, bytes : Bytes) -> Unit =
+  #| (path, bytes) => globalThis.moonenviIO.finishTransfer(path, bytes)
+
+///|
 fn read_header(path : String) -> @envi.Header raise {
   @envi.parse_header(@utf8.decode(read_bounded(path, 1048576)))
 }
@@ -136,10 +148,26 @@ fn spectrum(hdr : String, data : String, x : Int32, y : Int32) -> Unit raise {
 }
 
 ///|
-fn open_pair(header : String, data : String) -> @envi.Raster raise {
-  let text = @utf8.decode(read_bounded(header, 1048576))
-  let bytes = read_bounded(data, 268435456)
-  @envi.Raster::open(text, bytes)
+fn transfer(
+  header : @envi.Header,
+  data : String,
+  output_hdr : String,
+  output_data : String,
+  layout : @envi.Interleave,
+  order : @envi.ByteOrder,
+  max_tile_bytes~ : Int32 = 4194304,
+) -> Unit raise {
+  let plan = header.plan_transfer(layout, order, max_tile_bytes~)
+  let fd = open_source(data)
+  defer close_source(fd)
+  check_length(fd, header)
+  start_transfer(output_data, plan.output.file_size())
+  plan.execute((offset, count) => source_range(fd, offset, count), (
+    offset,
+    bytes,
+  ) => write_at(offset, bytes.to_owned()))
+  check_length(fd, header)
+  finish_transfer(output_hdr, @utf8.encode(plan.output.encode()))
 }
 
 ///|
@@ -166,16 +194,21 @@ fn run() -> Unit raise {
   match Array::makei(argc(), arg)[:] {
     ["validate", hdr, data] => report_validation(hdr, data, false)
     ["validate-strict", hdr, data] => report_validation(hdr, data, true)
-    ["rewrite", hdr, data, output_hdr, output_data] =>
-      save(open_pair(hdr, data), output_hdr, output_data)
+    ["rewrite", hdr, data, output_hdr, output_data] => {
+      let header = read_header(hdr)
+      transfer(
+        header,
+        data,
+        output_hdr,
+        output_data,
+        header.interleave,
+        header.byte_order,
+      )
+    }
     ["convert", hdr, data, output_hdr, output_data, interleave, byte_order] => {
       let layout = @envi.parse_interleave(interleave)
       let order = parse_order(byte_order)
-      save(
-        open_pair(hdr, data).convert_layout(layout, order),
-        output_hdr,
-        output_data,
-      )
+      transfer(read_header(hdr), data, output_hdr, output_data, layout, order)
     }
     ["--help"] | ["-h"] => println(help)
     ["spectrum", hdr, data, x, y] =>
