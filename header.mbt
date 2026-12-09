@@ -27,7 +27,7 @@ pub(all) enum ByteOrder {
 
 ///|
 #derive(Eq, Debug)
-pub enum SampleType {
+pub(all) enum SampleType {
   UInt8
   Int16
   Int32

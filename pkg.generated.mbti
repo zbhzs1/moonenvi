@@ -41,6 +41,7 @@ pub struct Header {
   metadata : ReadOnlyArray[(String, String)]
 }
 pub fn Header::encode(Self) -> String
+pub fn Header::encode_samples(Self, (Int32, Int32, Int32) -> Sample raise, max_bytes? : Int32) -> Raster raise
 pub fn Header::file_size(Self) -> Int64 raise EnviError
 pub fn Header::lookup(Self, String) -> String?
 pub fn Header::map_reference(Self) -> MapReference? raise EnviError
@@ -74,6 +75,7 @@ pub struct Raster {
   // private fields
 }
 pub fn Raster::convert_layout(Self, Interleave, ByteOrder) -> Self
+pub fn Raster::get_sample(Self, Int32, Int32, Int32) -> Sample raise EnviError
 pub fn Raster::header(Self) -> Header
 pub fn Raster::open(String, Bytes) -> Self raise EnviError
 pub fn Raster::payload(Self) -> Bytes
@@ -81,7 +83,24 @@ pub fn Raster::read_window(Self, Window, bands? : ArrayView[Int32], limits? : Wi
 pub fn Raster::sample(Self, Int32, Int32, Int32) -> BytesView raise EnviError
 
 #derive(Eq, @debug.Debug)
-pub enum SampleType {
+pub(all) enum Sample {
+  U8(Byte)
+  I16(Int32)
+  I32(Int32)
+  F32(UInt32)
+  F64(UInt64)
+  C32(UInt32, UInt32)
+  C64(UInt64, UInt64)
+  U16(UInt32)
+  U32(UInt32)
+}
+pub fn Sample::components(Self) -> (Double, Double) raise EnviError
+pub fn Sample::encode(Self, ByteOrder) -> Bytes raise EnviError
+pub fn Sample::sample_type(Self) -> SampleType
+pub fn Sample::to_scalar(Self) -> Double raise EnviError
+
+#derive(Eq, @debug.Debug)
+pub(all) enum SampleType {
   UInt8
   Int16
   Int32
@@ -93,6 +112,7 @@ pub enum SampleType {
   UInt32
 }
 pub fn SampleType::code(Self) -> Int32
+pub fn SampleType::decode(Self, BytesView, ByteOrder) -> Sample raise EnviError
 pub fn SampleType::width(Self) -> Int32
 
 pub struct TransferPlan {
