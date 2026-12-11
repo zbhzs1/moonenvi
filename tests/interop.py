@@ -230,7 +230,9 @@ def check_wide_integers(root):
                 assert stats["no_data"] == "1"
                 assert stats["minimum"]["value"] == str(min(samples[2::2]))
                 assert stats["maximum"]["value"] == str(max(samples[2::2]))
-                assert stats["mean"] == sum(samples[2::2]) / 2
+                mean = float(stats["mean"])
+                expected_mean = sum(samples[2::2]) / 2
+                assert mean == expected_mean, (code, layout, order, mean, expected_mean)
         print(f"ENVI type {code}: all three input layouts and both byte orders passed exact 64-bit round trips")
 
 
