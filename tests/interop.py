@@ -3,6 +3,7 @@
 import argparse
 import csv
 import hashlib
+from itertools import product
 import json
 import shutil
 from pathlib import Path
@@ -15,6 +16,9 @@ from spectral.io import envi
 
 
 ROOT = Path(__file__).resolve().parents[1]
+LAYOUT_AXES = {"bsq": (2, 0, 1), "bil": (0, 2, 1), "bip": (0, 1, 2)}
+NEXT_LAYOUT = {"bsq": "bil", "bil": "bip", "bip": "bsq"}
+ORDERS = ("little", "big")
 GDAL_REV = "7a56080a6d30bab057ff70d2072eee974c1d2e10"
 SOURCE = f"https://raw.githubusercontent.com/OSGeo/gdal/{GDAL_REV}/autotest/gdrivers/data/envi/"
 PAIRS = (
@@ -141,20 +145,20 @@ def check_wire_types(root):
             exponent = 0x7FC00000 if lane == 4 else 0x7FF8000000000000
             words[:3] = [exponent | 0x1234, 1 << (lane * 8 - 1), 0]
         values = np.frombuffer(bits, dtype=dtype.newbyteorder("<")).reshape(2, 4, 3)
-        for endian, source_order in enumerate(("little", "big")):
+        for source_layout, (endian, source_order) in product(LAYOUT_AXES, enumerate(ORDERS)):
             letter = "<" if endian == 0 else ">"
             source = values.astype(dtype.newbyteorder(letter), copy=False)
-            hdr = root / f"type-{code}-{endian}.hdr"
+            hdr = root / f"type-{code}-{source_layout}-{endian}.hdr"
             data = hdr.with_suffix(".raw")
             envi.write_envi_header(str(hdr), {
                 "samples": 4, "lines": 2, "bands": 3, "file type": "ENVI Standard",
-                "data type": code, "interleave": "bil", "header offset": len(prefix),
+                "data type": code, "interleave": source_layout, "header offset": len(prefix),
                 "byte order": endian, "band names": ["first", "second", "third"],
             })
-            data.write_bytes(prefix + source.transpose(0, 2, 1).tobytes())
+            data.write_bytes(prefix + source.transpose(LAYOUT_AXES[source_layout]).tobytes())
             cli("validate-strict", hdr, data)
-            for method, layout, order in (("rewrite", "bil", source_order),
-                                           ("convert", "bip", "big" if endian == 0 else "little")):
+            for method, layout, order in (("rewrite", source_layout, source_order),
+                                           ("convert", NEXT_LAYOUT[source_layout], ORDERS[1 - endian])):
                 out_hdr = hdr.with_suffix(f".{method}.hdr")
                 out_data = out_hdr.with_suffix(".raw")
                 args = (layout, order) if method == "convert" else ()
@@ -169,17 +173,16 @@ def check_wire_types(root):
                 expected_hex = actual[0, 0, :].tobytes().hex()
                 assert cli("spectrum", out_hdr, out_data, 0, 0).strip().endswith("bytes=" + expected_hex)
                 assert json.loads(cli("compare", hdr, data, out_hdr, out_data))["equal"]
-    print("Eleven types in both source byte orders matched independent payloads, including nonzero prefixes and IEEE payload bits")
+    print("66 input combinations: every sample type, layout and byte order matched independent payloads")
 
 
 def check_wide_integers(root):
     prefix = b"wide\x00\xff"
-    axes = {"bsq": (2, 0, 1), "bil": (0, 2, 1), "bip": (0, 1, 2)}
     signed = [-(1 << 63), -(1 << 63) + 1, (1 << 63) - 1, (1 << 53) + 1, -1, 0]
     unsigned = [(1 << 64) - 1, (1 << 64) - 2, (1 << 64) - 3, (1 << 53) + 1, 0, 1]
     for code, kind, samples in ((14, "i8", signed), (15, "u8", unsigned)):
         values = np.array(samples, dtype=kind).reshape(1, 3, 2)
-        for layout, axis in axes.items():
+        for layout, axis in LAYOUT_AXES.items():
             for order, letter in enumerate(("<", ">")):
                 hdr = root / f"wide-{code}-{layout}-{order}.hdr"
                 data = hdr.with_suffix(".bin")
@@ -188,6 +191,7 @@ def check_wide_integers(root):
                     "samples": 3, "lines": 1, "bands": 2, "file type": "ENVI Standard",
                     "data type": code, "interleave": layout, "header offset": len(prefix),
                     "byte order": order, "band names": ["A", "B"], "data ignore value": samples[0],
+                    "x start": 100, "y start": 200, "pixel size": [30, 30],
                 })
                 data.write_bytes(prefix + source.transpose(axis).tobytes())
                 cli("validate-strict", hdr, data)
@@ -196,11 +200,11 @@ def check_wide_integers(root):
                 assert [row["real"] for row in rows] == expected
                 assert [row["no_data"] for row in rows] == [True, False]
                 assert [row["real"] for row in csv.DictReader(cli("extract", hdr, data, 0, 0, "csv").splitlines())] == expected
-                dest_layout = {"bsq": "bil", "bil": "bip", "bip": "bsq"}[layout]
+                dest_layout = NEXT_LAYOUT[layout]
                 for action, target_layout, endian in (("rewrite", layout, order), ("convert", dest_layout, 1 - order)):
                     dst = hdr.with_suffix(f".{action}.hdr")
                     raw = dst.with_suffix(".bin")
-                    extra = (target_layout, ("little", "big")[endian]) if action == "convert" else ()
+                    extra = (target_layout, ORDERS[endian]) if action == "convert" else ()
                     cli(action, hdr, data, dst, raw, *extra)
                     cli("validate-strict", dst, raw)
                     result = envi.open(str(dst), str(raw))
@@ -218,11 +222,15 @@ def check_wide_integers(root):
                 cli("validate-strict", dst, raw)
                 actual = envi.open(str(dst), str(raw))
                 assert actual.metadata["band names"] == ["B", "A"]
+                assert actual.metadata["x start"] == "101"
+                assert actual.metadata["y start"] == "200"
+                assert actual.metadata["pixel size"] == ["30", "30"]
                 assert np.array(actual.open_memmap(), copy=True).tolist() == values[:, 1:, ::-1].tolist()
                 stats = json.loads(cli("stats", hdr, data, 0))
                 assert stats["no_data"] == "1"
                 assert stats["minimum"]["value"] == str(min(samples[2::2]))
                 assert stats["maximum"]["value"] == str(max(samples[2::2]))
+                assert stats["mean"] == sum(samples[2::2]) / 2
         print(f"ENVI type {code}: all three input layouts and both byte orders passed exact 64-bit round trips")
 
 

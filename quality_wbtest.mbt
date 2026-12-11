@@ -123,3 +123,18 @@ test "strict validation rejects overflowing and nonintegral wide NoData markers"
     }
   }
 }
+
+///|
+test "signed integer mean preserves the residual after extrema cancel" {
+  let h = parse_header(sample_header(samples=2, lines=1, bands=1, code=14))
+  let values : Array[Sample] = [
+    I64(-9223372036854775808L),
+    I64(9223372036854775807L),
+  ]
+  for reversed in [false, true] {
+    let r = h.encode_samples((x, _, _) => {
+      values[if reversed { 1 - x } else { x }]
+    })
+    assert_true(r.inspect_band(h.whole_window(), 0).mean == Some(-0.5))
+  }
+}

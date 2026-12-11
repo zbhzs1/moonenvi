@@ -71,6 +71,8 @@ priv struct BandAccumulator {
   mut low_order : UInt64
   mut high_order : UInt64
   mut anchor : UInt64
+  mut sum_low : UInt64
+  mut sum_high : UInt64
   mut scale : Double
   mut average : Double
   mut sum_deviation : Double
@@ -88,6 +90,8 @@ fn BandAccumulator::empty() -> BandAccumulator {
     low_order: 0UL,
     high_order: 0UL,
     anchor: 0UL,
+    sum_low: 0UL,
+    sum_high: 0UL,
     scale: 0.0,
     average: 0.0,
     sum_deviation: 0.0,
@@ -101,6 +105,11 @@ fn BandAccumulator::add(
   position : PixelPosition,
   sample : Sample,
 ) -> Unit {
+  match sample {
+    I64(n) => self.add_integer(n.reinterpret_as_uint64(), n < 0L)
+    U64(n) => self.add_integer(n, false)
+    _ => ()
+  }
   let order = sample.integer64_order()
   let key = order.unwrap_or(0UL)
   match self.low {
@@ -148,6 +157,42 @@ fn BandAccumulator::add(
   }
   self.valid += 1L
   self.update_moments(centered)
+}
+
+///|
+fn BandAccumulator::add_integer(
+  self : BandAccumulator,
+  bits : UInt64,
+  negative : Bool,
+) -> Unit {
+  // Every accepted band has fewer than 2^63 samples, so two words hold its sum.
+  let low = self.sum_low + bits
+  if low < self.sum_low {
+    self.sum_high += 1UL
+  }
+  if negative {
+    self.sum_high -= 1UL
+  }
+  self.sum_low = low
+}
+
+///|
+fn BandAccumulator::integer_mean(self : BandAccumulator) -> Double {
+  let negative = self.sum_high >> 63 != 0UL
+  let (high, low) = if negative {
+    let low = 0UL - self.sum_low
+    let high = 0UL - self.sum_high - (if low == 0UL { 0UL } else { 1UL })
+    (high, low)
+  } else {
+    (self.sum_high, self.sum_low)
+  }
+  let mean = (high.to_double() * 18446744073709551616.0 + low.to_double()) /
+    self.valid.to_double()
+  if negative {
+    -mean
+  } else {
+    mean
+  }
 }
 
 ///|
@@ -421,13 +466,12 @@ fn Header::scan_band(
   let mean = if state.valid == 0L {
     None
   } else {
-    let anchor = match self.sample_type {
-      Int64 =>
-        (state.anchor ^ 0x8000000000000000UL).reinterpret_as_int64().to_double()
-      UInt64 => state.anchor.to_double()
-      _ => 0.0
-    }
-    Some(anchor + state.scale * state.average.clamp(min=-1.0, max=1.0))
+    Some(
+      match self.sample_type {
+        Int64 | UInt64 => state.integer_mean()
+        _ => state.scale * state.average.clamp(min=-1.0, max=1.0)
+      },
+    )
   }
   let stddev = if state.valid == 0L {
     None

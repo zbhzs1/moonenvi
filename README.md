@@ -2,7 +2,11 @@
 
 MoonENVI reads, validates, rewrites and converts uncompressed ENVI Standard raster pairs in MoonBit. It preserves sample bits and header metadata during full-image layout and byte-order changes. The library operates on bytes supplied by the caller. The command-line launcher uses Node.js for file I/O.
 
-## Build and run
+## Install the library
+
+From a MoonBit module, run `moon add zbhzs1/moonenvi`. To reproduce version `0.2.1`, declare `"zbhzs1/moonenvi@0.2.1"` in the `import` block of `moon.mod`. The [library example](examples/library) shows the `moon.pkg` import and reads back a value above the JavaScript safe integer range. In this repository, run `moon run examples/library --target js` or `moon run examples/library --target wasm-gc`.
+
+## Build and run the CLI
 
 Development uses `moonc v1.0.0-rc2+ca74ebe6d`, `moon 0.1.20261207`, and Node.js 24. Use a fresh destination path for each output.
 
@@ -35,7 +39,7 @@ The package API takes bytes or bounded range callbacks. `parse_header`, `Header:
 - All 11 sample types listed in the ENVI header reference: 1, 2, 3, 4, 5, 6, 9, 12, 13, 14 and 15. Complex endian conversion treats real and imaginary components separately. Types 14 and 15 are exact in the typed sample API and byte-preserving operations. `extract` and `stats` emit their raw values and extrema as decimal strings in JSON. `extract` CSV writes exact integer text. Mean, standard deviation, calibration and interpolation use `Double`.
 - Validation checks header structure, supported layout and exact payload length. Unknown metadata fields remain available and are encoded again. The CLI limits UTF-8 headers to 1 MiB. Full rewrites and conversions use 4 MiB tiles and preserve any prefix bytes before the first sample. Use a separate output pair. If a command fails normally, the CLI discards the partial output.
 - `spectrum` reads just the band samples at a zero-based `(x, y)` pixel. It prints the ENVI sample type, byte order, band count and sample bytes as hex. Its output-byte budget is 1 MiB, it uses 64-bit file offsets, and the full-payload memory limit does not apply. BIP reads adjacent bands in one range.
-- `crop` takes zero-based window coordinates and zero-based band indices. Pass `all` for all bands. It writes BSQ in bounded 4 MiB tiles with the original byte order, remaps recognized band metadata, and updates a north-up map tie point. A plan requiring more than 10 million read ranges or using an unsupported positioning model is rejected before creating an output. `validate-strict` also checks recognized header metadata. Both validation commands check the file length without reading the full payload.
+- `crop` takes zero-based window coordinates and zero-based band indices. Pass `all` for all bands. It writes BSQ in bounded 4 MiB tiles with the original byte order, remaps recognized band metadata, and updates a north-up map tie point and any existing `x start` and `y start` fields. A plan requiring more than 10 million read ranges or using an unsupported positioning model is rejected before creating an output. `validate-strict` also checks recognized header metadata. Both validation commands check the file length without reading the full payload.
 - `stats image.hdr image.img 0` reports source coordinates for extrema and per-band counts, mean and population standard deviation in JSON. Its optional complex component is `real`, `imaginary` or `magnitude`.
 - `audit manifest.json` checks a collection with paths relative to the manifest. For example, `{"version":1,"pairs":[{"id":"scene","header":"image.hdr","payload":"image.img"}]}`. The optional top-level `policy` supplies defaults that a pair can override. Supported keys are `expected_bands`, `expected_type`, `required_fields`, `require_wavelengths`, `require_map_info` and `max_file_bytes` (a decimal string). Any failed pair produces exit status 1 after the full report has been written.
 - `compare left.hdr left.img right.hdr right.img` verifies decoded-coordinate sample bits, header metadata and prefix bytes. Lay out the files in any supported storage order. It reports mismatch counts and a limited list of pixel coordinates in JSON.

@@ -26,6 +26,33 @@ test "crop updates an ENVI tie point and permutes per-band metadata" {
 }
 
 ///|
+test "crop advances parent image coordinates and preserves pixel spacing" {
+  let h = parse_header(
+    sample_header(
+      samples=4,
+      lines=3,
+      metadata="x start = 100\ny start = -2\npixel size = {30, 30}\n",
+    ),
+  )
+  let w = { x: 2, y: 1, width: 2, height: 2, }
+  let result = h.plan_window(w).output_header()
+  assert_true(result.lookup("x start") == Some("102"))
+  assert_true(result.lookup("y start") == Some("-1"))
+  assert_true(result.lookup("pixel size") == Some("{30, 30}"))
+  let extreme = parse_header(
+    sample_header(
+      samples=4,
+      lines=3,
+      metadata="x start = 9223372036854775807\n",
+    ),
+  )
+  guard error_of(() => extreme.plan_window(w).output_header())
+    is Some(InvalidField("x start", _)) else {
+    fail("crop origin overflow accepted")
+  }
+}
+
+///|
 test "reject malformed band metadata and unsupported crop georeferences" {
   let bad = parse_header(sample_header(metadata="wavelength = {10}\n"))
   guard error_of(() => bad.validate_metadata())

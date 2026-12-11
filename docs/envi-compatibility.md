@@ -10,7 +10,7 @@ Read and write uncompressed `ENVI Standard` raster pairs with every sample type 
 | Scalar sample types | 1 byte, 2 signed 16-bit, 3 signed 32-bit, 4 float32, 5 float64, 12 unsigned 16-bit, 13 unsigned 32-bit, 14 signed 64-bit, 15 unsigned 64-bit | Typed round trips, independent NumPy payloads and Spectral Python rereads |
 | Complex sample types | 6 complex float32 pairs, 9 complex float64 pairs | Component-wise endian swapping, exact IEEE bit patterns |
 | Storage | BSQ, BIL, BIP and byte order 0 or 1, with zero or nonzero header offset | Known payloads, conversion and comparison, independent rereads |
-| Optional metadata | Preserve metadata values across whole-image operations. Validate recognized spectral, display and spatial fields. Remap per-band fields and the north-up tie point on crop. | GDAL inputs and synthetic metadata cases, window tests, exact 64-bit NoData tests |
+| Optional metadata | Preserve metadata values across whole-image operations. Validate recognized spectral, display and spatial fields. On crop, remap per-band fields, the north-up tie point and any `x start` or `y start` parent-image coordinates. | GDAL inputs and synthetic metadata cases, window tests, exact 64-bit NoData tests |
 
 The NV5 [header field reference](https://www.nv5geospatialsoftware.com/docs/enviheaderfiles.html) explicitly lists codes 14 and 15. Its [image file overview](https://www.nv5geospatialsoftware.com/docs/ENVIImageFiles.html) describes more limited 64-bit support. The 64-bit interoperability evidence here applies to Spectral Python 0.26 and NumPy, the independent implementations used in the tests.
 
@@ -22,6 +22,7 @@ This specification targets standard raster pairs. Other ENVI file types, compres
 | --- | --- | --- |
 | `0.1.0` | Original nine data types, layout and endian conversion, bounded windows and spectra, batch intake audit | Four unchanged GDAL sample pairs, independently reopened after rewrite and conversion |
 | `0.2.0` | Add exact signed and unsigned 64-bit data types to validation, read/write, exchange, crop, spectral export and quality reports | Independent 64-bit case below, all 11 types run through the full interoperability suite |
+| `0.2.1` | Preserve parent-image coordinates on crop and compute 64-bit means from exact integer sums before conversion to `Double` | Regression tests, 66 independent inputs covering every type, layout and byte order, plus the installed library example |
 | Final acceptance | Reproduce the three workflow examples and the full compatibility suite on the submitted revision. Verify CI for that revision and install the exact release in an empty consumer. | Public commit, matching Windows and Ubuntu Actions, Mooncakes version and CLI output |
 
 ## 64-bit acceptance case

@@ -268,6 +268,7 @@ fn Header::validate_metadata_entry(
     "default bands" => ignore(default_bands(self, value))
     "map info" => ignore(map_rotation(map_reference(value)))
     "data ignore value" => ignore(self.parse_ignore_marker(value))
+    "x start" | "y start" => ignore(image_start(key, value))
     "reflectance scale factor" =>
       if finite_number(key, value) <= 0.0 {
         raise InvalidField(key, "scale factor must be positive")
@@ -278,6 +279,26 @@ fn Header::validate_metadata_entry(
       }
     _ => ()
   }
+}
+
+///|
+fn image_start(key : String, value : String) -> Int64 raise EnviError {
+  @string.parse_int64(value) catch {
+    _ => raise InvalidField(key, "expected an image coordinate")
+  }
+}
+
+///|
+fn crop_image_start(
+  key : String,
+  value : String,
+  offset : Int32,
+) -> String raise EnviError {
+  let start = image_start(key, value)
+  if start > 9223372036854775807L - offset.to_int64() {
+    raise InvalidField(key, "cropped image coordinate exceeds Int64")
+  }
+  (start + offset.to_int64()).to_string()
 }
 
 ///|
@@ -326,14 +347,7 @@ fn Header::crop_header(
   for entry in source.metadata {
     let (key, value) = entry
     if spatial_change &&
-      (
-        key.contains("rpc") ||
-        key.contains("rsm") ||
-        key == "geo points" ||
-        key == "pixel size" ||
-        key == "x start" ||
-        key == "y start"
-      ) {
+      (key.contains("rpc") || key.contains("rsm") || key == "geo points") {
       raise Unsupported("updating spatial metadata: " + key)
     }
     if band_change && band_field(key) {
@@ -346,6 +360,9 @@ fn Header::crop_header(
       }
     } else if spatial_change && key == "map info" {
       metadata.push((key, crop_map(map_reference(value), window)))
+    } else if spatial_change && (key == "x start" || key == "y start") {
+      let offset = if key == "x start" { window.x } else { window.y }
+      metadata.push((key, crop_image_start(key, value, offset)))
     } else {
       metadata.push(entry)
     }

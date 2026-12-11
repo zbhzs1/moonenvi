@@ -1,0 +1,5 @@
+import {
+  "zbhzs1/moonenvi" @envi,
+}
+
+pkgtype(kind: "executable")

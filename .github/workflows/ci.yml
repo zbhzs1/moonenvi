@@ -38,6 +38,8 @@ jobs:
       - run: moon test --target js --deny-warn
       - run: moon test --target wasm-gc --deny-warn
       - run: moon build --debug --target js --deny-warn cmd/moonenvi
+      - run: moon run examples/library --target js --deny-warn
+      - run: moon run examples/library --target wasm-gc --deny-warn
       - run: node examples/workflows.mjs _build/example-workflows
       - run: python -m pip install numpy==2.5.5 spectral==0.26
       - run: python tests/interop.py --fetch
