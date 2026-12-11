@@ -56,9 +56,9 @@ test "reject oversized dimensions and unsupported type" {
     is Some(SizeOverflow) else {
     fail("expected checked byte arithmetic")
   }
-  guard error_of(() => parse_header(sample_header(code=14)))
+  guard error_of(() => parse_header(sample_header(code=16)))
     is Some(Unsupported(_)) else {
-    fail("type 14 is outside this interoperability profile")
+    fail("unassigned type 16 must be rejected")
   }
 }
 

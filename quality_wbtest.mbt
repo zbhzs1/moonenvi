@@ -70,3 +70,56 @@ test "quality normalizes opposite floating extremes before accumulating variance
   let stat = image.inspect_band(h.whole_window(), 0)
   assert_true(stat.mean == Some(0.0) && stat.stddev == Some(1.7e308))
 }
+
+///|
+test "wide NoData matching and extrema distinguish neighbors beyond binary64 precision" {
+  let header = parse_header(
+    sample_header(
+      samples=3,
+      lines=1,
+      bands=1,
+      code=15,
+      metadata="data ignore value = 18446744073709551615\n",
+    ),
+  )
+  let values : Array[Sample] = [
+    U64(18446744073709551614UL),
+    U64(18446744073709551613UL),
+    U64(18446744073709551615UL),
+  ]
+  let raster = header.encode_samples((x, _, _) => values[x])
+  header.validate_metadata()
+  let stats = raster.inspect_band(header.whole_window(), 0)
+  assert_true(
+    stats.valid == 2L && stats.no_data == 1L && stats.stddev == Some(0.5),
+  )
+  guard stats.minimum is Some(low) && stats.maximum is Some(high) else {
+    fail("expected extrema")
+  }
+  assert_true(
+    low.position.x == 1 && low.integer64 == Some("18446744073709551613"),
+  )
+  assert_true(
+    high.position.x == 0 && high.integer64 == Some("18446744073709551614"),
+  )
+}
+
+///|
+test "strict validation rejects overflowing and nonintegral wide NoData markers" {
+  for
+    (code, marker) in [
+      (14, "-9223372036854775809"),
+      (14, "9223372036854775808"),
+      (15, "18446744073709551616"),
+      (15, "-1"),
+      (15, "1.5"),
+    ] {
+    let h = parse_header(
+      sample_header(code~, metadata="data ignore value = \{marker}\n"),
+    )
+    guard error_of(() => h.validate_metadata())
+      is Some(InvalidField("data ignore value", _)) else {
+      fail("invalid NoData marker accepted: \{marker}")
+    }
+  }
+}

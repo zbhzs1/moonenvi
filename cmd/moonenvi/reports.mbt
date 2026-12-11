@@ -50,7 +50,13 @@ fn extrema_json(value : @envi.Extrema?) -> Json {
     Some(extreme) =>
       Json::object(
         Map([
-          ("value", @json.to_json(extreme.value)),
+          (
+            "value",
+            match extreme.integer64 {
+              Some(value) => Json::string(value)
+              None => @json.to_json(extreme.value)
+            },
+          ),
           ("x", @json.to_json(extreme.position.x)),
           ("y", @json.to_json(extreme.position.y)),
         ]),

@@ -7,6 +7,9 @@ test "typed samples round trip without losing integer or floating bits" {
     I32(-2147483648),
     U16(65535U),
     U32(4294967295U),
+    I64(-9223372036854775808L),
+    I64(9223372036854775807L),
+    U64(18446744073709551615UL),
     F32(0x80000000U),
     F32(0x7fc00025U),
     F64(0x7ff8000000000123UL),
@@ -26,6 +29,23 @@ test "typed samples round trip without losing integer or floating bits" {
     is Some(InvalidField("sample", _)) else {
     fail("out of range signed sample accepted")
   }
+}
+
+///|
+test "typed 64-bit raster writes recover adjacent large integers" {
+  let h = parse_header(
+    sample_header(samples=2, lines=1, bands=1, code=15, offset=2L),
+  )
+  let image = h.encode_samples((x, _, _) => {
+    U64(9007199254740992UL + x.to_uint64())
+  })
+  assert_true(image.get_sample(0, 0, 0) == U64(9007199254740992UL))
+  assert_true(image.get_sample(1, 0, 0) == U64(9007199254740993UL))
+  let converted = image.convert_layout(Bip, BigEndian)
+  assert_true(
+    converted.payload() ==
+    b"\x00\x00\x00\x20\x00\x00\x00\x00\x00\x00\x00\x20\x00\x00\x00\x00\x00\x01",
+  )
 }
 
 ///|

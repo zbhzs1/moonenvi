@@ -10,14 +10,14 @@ pub fn SampleType::width(self : SampleType) -> Int32 {
     UInt8 => 1
     Int16 | UInt16 => 2
     Int32 | UInt32 | Float32 => 4
-    Float64 | Complex32 => 8
+    Float64 | Complex32 | Int64 | UInt64 => 8
     Complex64 => 16
   }
 }
 
 ///|
 fn mul_size(a : Int64, b : Int64) -> Int64 raise EnviError {
-  if a > 9223372036854775807L / b {
+  if b != 0L && a > 9223372036854775807L / b {
     raise SizeOverflow
   }
   a * b

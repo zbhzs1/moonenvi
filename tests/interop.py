@@ -130,7 +130,7 @@ def check_batch(hdr, data, root):
 
 def check_wire_types(root):
     prefix = b"\x00ENVI\xff\x01"
-    types = {1: "u1", 2: "i2", 3: "i4", 4: "f4", 5: "f8", 6: "c8", 9: "c16", 12: "u2", 13: "u4"}
+    types = {1: "u1", 2: "i2", 3: "i4", 4: "f4", 5: "f8", 6: "c8", 9: "c16", 12: "u2", 13: "u4", 14: "i8", 15: "u8"}
     rng = np.random.default_rng(1209)
     for code, kind in types.items():
         dtype = np.dtype(kind)
@@ -169,7 +169,61 @@ def check_wire_types(root):
                 expected_hex = actual[0, 0, :].tobytes().hex()
                 assert cli("spectrum", out_hdr, out_data, 0, 0).strip().endswith("bytes=" + expected_hex)
                 assert json.loads(cli("compare", hdr, data, out_hdr, out_data))["equal"]
-    print("Nine types in both source byte orders matched independent payloads, including nonzero prefixes and IEEE payload bits")
+    print("Eleven types in both source byte orders matched independent payloads, including nonzero prefixes and IEEE payload bits")
+
+
+def check_wide_integers(root):
+    prefix = b"wide\x00\xff"
+    axes = {"bsq": (2, 0, 1), "bil": (0, 2, 1), "bip": (0, 1, 2)}
+    signed = [-(1 << 63), -(1 << 63) + 1, (1 << 63) - 1, (1 << 53) + 1, -1, 0]
+    unsigned = [(1 << 64) - 1, (1 << 64) - 2, (1 << 64) - 3, (1 << 53) + 1, 0, 1]
+    for code, kind, samples in ((14, "i8", signed), (15, "u8", unsigned)):
+        values = np.array(samples, dtype=kind).reshape(1, 3, 2)
+        for layout, axis in axes.items():
+            for order, letter in enumerate(("<", ">")):
+                hdr = root / f"wide-{code}-{layout}-{order}.hdr"
+                data = hdr.with_suffix(".bin")
+                source = values.astype(np.dtype(letter + kind))
+                envi.write_envi_header(str(hdr), {
+                    "samples": 3, "lines": 1, "bands": 2, "file type": "ENVI Standard",
+                    "data type": code, "interleave": layout, "header offset": len(prefix),
+                    "byte order": order, "band names": ["A", "B"], "data ignore value": samples[0],
+                })
+                data.write_bytes(prefix + source.transpose(axis).tobytes())
+                cli("validate-strict", hdr, data)
+                expected = [str(n) for n in samples[:2]]
+                rows = json.loads(cli("extract", hdr, data, 0, 0, "json"))["spectrum"]
+                assert [row["real"] for row in rows] == expected
+                assert [row["no_data"] for row in rows] == [True, False]
+                assert [row["real"] for row in csv.DictReader(cli("extract", hdr, data, 0, 0, "csv").splitlines())] == expected
+                dest_layout = {"bsq": "bil", "bil": "bip", "bip": "bsq"}[layout]
+                for action, target_layout, endian in (("rewrite", layout, order), ("convert", dest_layout, 1 - order)):
+                    dst = hdr.with_suffix(f".{action}.hdr")
+                    raw = dst.with_suffix(".bin")
+                    extra = (target_layout, ("little", "big")[endian]) if action == "convert" else ()
+                    cli(action, hdr, data, dst, raw, *extra)
+                    cli("validate-strict", dst, raw)
+                    result = envi.open(str(dst), str(raw))
+                    assert result.metadata["interleave"] == target_layout
+                    assert result.metadata["byte order"] == str(endian)
+                    assert result.metadata["data ignore value"] == str(samples[0])
+                    assert np.array(result.open_memmap(), copy=True).reshape(-1).tolist() == samples
+                    assert raw.read_bytes()[:len(prefix)] == prefix
+                    assert json.loads(cli("compare", hdr, data, dst, raw))["equal"]
+                    assert cli("spectrum", dst, raw, 0, 0).strip().endswith("bytes=" + source[0, 0].astype(
+                        np.dtype(("<", ">")[endian] + kind)).tobytes().hex())
+                dst = hdr.with_suffix(".crop.hdr")
+                raw = dst.with_suffix(".bin")
+                cli("crop", hdr, data, dst, raw, 1, 0, 2, 1, "1,0")
+                cli("validate-strict", dst, raw)
+                actual = envi.open(str(dst), str(raw))
+                assert actual.metadata["band names"] == ["B", "A"]
+                assert np.array(actual.open_memmap(), copy=True).tolist() == values[:, 1:, ::-1].tolist()
+                stats = json.loads(cli("stats", hdr, data, 0))
+                assert stats["no_data"] == "1"
+                assert stats["minimum"]["value"] == str(min(samples[2::2]))
+                assert stats["maximum"]["value"] == str(max(samples[2::2]))
+        print(f"ENVI type {code}: all three input layouts and both byte orders passed exact 64-bit round trips")
 
 
 def check_spectral_metadata(root):
@@ -205,11 +259,15 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--fixtures", type=Path, default=ROOT / ".dev/upstream")
     parser.add_argument("--fetch", action="store_true", help="fetch missing upstream fixtures")
+    parser.add_argument("--int64-only", action="store_true", help="run the 64-bit acceptance case without downloads")
     options = parser.parse_args()
-    options.fixtures.mkdir(parents=True, exist_ok=True)
     work = ROOT / "_build"
     with tempfile.TemporaryDirectory(prefix="interop-", dir=work) as temp:
         out = Path(temp)
+        if options.int64_only:
+            check_wide_integers(out)
+            return
+        options.fixtures.mkdir(parents=True, exist_ok=True)
         for stem, ext, hdr_hash, data_hash in PAIRS:
             hdr = fixture(options.fixtures, stem + ".hdr", hdr_hash, options.fetch)
             data = fixture(options.fixtures, stem + "." + ext, data_hash, options.fetch)
@@ -248,6 +306,7 @@ def main():
         cli("spectrum", hdr, truncated, 0, 0, expected=1)
         check_batch(hdr, data, out)
         check_wire_types(out)
+        check_wide_integers(out)
         check_spectral_metadata(out)
         print("Truncation rejected and existing outputs preserved")
 

@@ -166,6 +166,7 @@ pub impl @json.ToJson for Diagnostic
 #derive(@debug.Debug)
 pub struct Extrema {
   value : Double
+  integer64 : String?
   position : PixelPosition
 }
 
@@ -339,6 +340,8 @@ pub(all) enum Sample {
   C64(UInt64, UInt64)
   U16(UInt32)
   U32(UInt32)
+  I64(Int64)
+  U64(UInt64)
 }
 pub fn Sample::components(Self) -> (Double, Double) raise EnviError
 pub fn Sample::encode(Self, ByteOrder) -> Bytes raise EnviError
@@ -372,6 +375,8 @@ pub(all) enum SampleType {
   Complex64
   UInt16
   UInt32
+  Int64
+  UInt64
 }
 pub fn SampleType::code(Self) -> Int32
 pub fn SampleType::decode(Self, BytesView, ByteOrder) -> Sample raise EnviError
@@ -396,6 +401,7 @@ pub fn SpectrumOptions::default() -> Self
 
 pub struct SpectrumRow {
   band : BandDescriptor
+  sample : Sample
   real : Double
   imaginary : Double?
   no_data : Bool

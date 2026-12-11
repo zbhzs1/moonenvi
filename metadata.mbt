@@ -267,7 +267,7 @@ fn Header::validate_metadata_entry(
   match key {
     "default bands" => ignore(default_bands(self, value))
     "map info" => ignore(map_rotation(map_reference(value)))
-    "data ignore value" => ignore(number(key, value))
+    "data ignore value" => ignore(self.parse_ignore_marker(value))
     "reflectance scale factor" =>
       if finite_number(key, value) <= 0.0 {
         raise InvalidField(key, "scale factor must be positive")

@@ -37,6 +37,7 @@ pub struct PixelPosition {
 #derive(Debug)
 pub struct Extrema {
   value : Double
+  integer64 : String?
   position : PixelPosition
 }
 
@@ -67,6 +68,9 @@ priv struct BandAccumulator {
   mut infinite : Int64
   mut low : Extrema?
   mut high : Extrema?
+  mut low_order : UInt64
+  mut high_order : UInt64
+  mut anchor : UInt64
   mut scale : Double
   mut average : Double
   mut sum_deviation : Double
@@ -81,6 +85,9 @@ fn BandAccumulator::empty() -> BandAccumulator {
     infinite: 0L,
     low: None,
     high: None,
+    low_order: 0UL,
+    high_order: 0UL,
+    anchor: 0UL,
     scale: 0.0,
     average: 0.0,
     sum_deviation: 0.0,
@@ -92,16 +99,62 @@ fn BandAccumulator::add(
   self : BandAccumulator,
   value : Double,
   position : PixelPosition,
+  sample : Sample,
 ) -> Unit {
-  self.valid += 1L
+  let order = sample.integer64_order()
+  let key = order.unwrap_or(0UL)
   match self.low {
-    Some(extreme) if extreme.value <= value => ()
-    _ => self.low = Some({ value, position, })
+    Some(extreme) if (if order is Some(_) {
+        self.low_order <= key
+      } else {
+        extreme.value <= value
+      }) => ()
+    _ => {
+      self.low = Some({
+        value,
+        integer64: sample.integer64_decimal(),
+        position,
+      })
+      self.low_order = key
+    }
   }
   match self.high {
-    Some(extreme) if extreme.value >= value => ()
-    _ => self.high = Some({ value, position, })
+    Some(extreme) if (if order is Some(_) {
+        self.high_order >= key
+      } else {
+        extreme.value >= value
+      }) => ()
+    _ => {
+      self.high = Some({
+        value,
+        integer64: sample.integer64_decimal(),
+        position,
+      })
+      self.high_order = key
+    }
   }
+  let centered = match order {
+    Some(key) => {
+      if self.valid == 0L {
+        self.anchor = key
+      }
+      if key >= self.anchor {
+        (key - self.anchor).to_double()
+      } else {
+        -(self.anchor - key).to_double()
+      }
+    }
+    None => value
+  }
+  self.valid += 1L
+  self.update_moments(centered)
+}
+
+///|
+fn BandAccumulator::update_moments(
+  self : BandAccumulator,
+  value : Double,
+) -> Unit {
   // Normalize before the Welford update so opposite finite extremes do not
   // overflow while calculating differences or squared deviations.
   let absolute = value.abs()
@@ -137,26 +190,66 @@ fn Header::is_complex(self : Header) -> Bool {
 }
 
 ///|
+priv enum IgnoreMarker {
+  Numeric(Double)
+  Signed64(Int64)
+  Unsigned64(UInt64)
+}
+
+///|
 fn Header::ignore_marker(
   self : Header,
   enabled : Bool,
-) -> Double? raise EnviError {
+) -> IgnoreMarker? raise EnviError {
   if !enabled {
     return None
   }
   guard self.lookup("data ignore value") is Some(value) else { return None }
-  let marker = number("data ignore value", value)
-  Some(
-    match self.sample_type {
-      Float32 | Complex32 => Float::from_double(marker).to_double()
-      _ => marker
-    },
-  )
+  Some(self.parse_ignore_marker(value))
 }
 
 ///|
-fn same_marker(value : Double, marker : Double) -> Bool {
-  value == marker || (value.is_nan() && marker.is_nan())
+fn Header::parse_ignore_marker(
+  self : Header,
+  value : String,
+) -> IgnoreMarker raise EnviError {
+  match self.sample_type {
+    Int64 =>
+      Signed64(
+        @string.parse_int64(value) catch {
+          _ =>
+            raise InvalidField("data ignore value", "expected an Int64 decimal")
+        },
+      )
+    UInt64 =>
+      Unsigned64(
+        @string.parse_uint64(value) catch {
+          _ =>
+            raise InvalidField("data ignore value", "expected a UInt64 decimal")
+        },
+      )
+    Float32 | Complex32 =>
+      Numeric(
+        Float::from_double(number("data ignore value", value)).to_double(),
+      )
+    _ => Numeric(number("data ignore value", value))
+  }
+}
+
+///|
+fn IgnoreMarker::matches(
+  self : IgnoreMarker,
+  sample : Sample,
+  real : Double,
+  imaginary : Double,
+) -> Bool {
+  match (self, sample) {
+    (Signed64(a), I64(b)) => a == b
+    (Unsigned64(a), U64(b)) => a == b
+    (Numeric(value), _) =>
+      imaginary == 0.0 && (real == value || (real.is_nan() && value.is_nan()))
+    _ => false
+  }
 }
 
 ///|
@@ -165,10 +258,10 @@ fn BandAccumulator::observe(
   sample : Sample,
   position : PixelPosition,
   component : Component,
-  marker : Double?,
+  marker : IgnoreMarker?,
 ) -> Unit raise EnviError {
   let (real, imaginary) = sample.components()
-  if marker is Some(mark) && same_marker(real, mark) && imaginary == 0.0 {
+  if marker is Some(mark) && mark.matches(sample, real, imaginary) {
     self.no_data += 1L
     return
   }
@@ -189,7 +282,7 @@ fn BandAccumulator::observe(
     self.infinite += 1L
     return
   }
-  self.add(value, position)
+  self.add(value, position, sample)
 }
 
 ///|
@@ -296,7 +389,7 @@ fn Header::scan_band(
   read : (Int64, Int32) -> Bytes raise,
   component : Component,
   plan : BandReadPlan,
-  marker : Double?,
+  marker : IgnoreMarker?,
   descriptor : BandDescriptor,
 ) -> BandQuality raise {
   let band = descriptor.index
@@ -328,7 +421,13 @@ fn Header::scan_band(
   let mean = if state.valid == 0L {
     None
   } else {
-    Some(state.scale * state.average.clamp(min=-1.0, max=1.0))
+    let anchor = match self.sample_type {
+      Int64 =>
+        (state.anchor ^ 0x8000000000000000UL).reinterpret_as_int64().to_double()
+      UInt64 => state.anchor.to_double()
+      _ => 0.0
+    }
+    Some(anchor + state.scale * state.average.clamp(min=-1.0, max=1.0))
   }
   let stddev = if state.valid == 0L {
     None

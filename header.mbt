@@ -37,6 +37,8 @@ pub(all) enum SampleType {
   Complex64
   UInt16
   UInt32
+  Int64
+  UInt64
 }
 
 ///|
@@ -232,6 +234,8 @@ fn parse_sample_type(value : String) -> SampleType raise EnviError {
     9L => Complex64
     12L => UInt16
     13L => UInt32
+    14L => Int64
+    15L => UInt64
     _ => raise Unsupported("ENVI data type " + value)
   }
 }
@@ -303,6 +307,8 @@ pub fn SampleType::code(self : SampleType) -> Int32 {
     Complex64 => 9
     UInt16 => 12
     UInt32 => 13
+    Int64 => 14
+    UInt64 => 15
   }
 }
 

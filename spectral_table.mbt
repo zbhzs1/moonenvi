@@ -20,6 +20,7 @@ pub fn SpectrumOptions::default() -> SpectrumOptions {
 ///|
 pub struct SpectrumRow {
   band : BandDescriptor
+  sample : Sample
   real : Double
   imaginary : Double?
   no_data : Bool
@@ -83,11 +84,12 @@ pub fn Header::spectrum_table(
     let sample = decode_at(self.sample_type, self.byte_order, bytes[:], start)
     let (real, imaginary) = sample.components()
     let no_data = match marker {
-      Some(value) => same_marker(real, value) && imaginary == 0.0
+      Some(value) => value.matches(sample, real, imaginary)
       None => false
     }
     rows.push({
       band,
+      sample,
       real,
       imaginary: if complex {
         Some(imaginary)
@@ -174,7 +176,7 @@ pub fn SpectrumTable::csv(self : SpectrumTable) -> String {
       } else {
         "false"
       },
-      display_numeric(Some(row.real)),
+      row.sample.integer64_decimal().unwrap_or(display_numeric(Some(row.real))),
       display_numeric(row.imaginary),
       display_numeric(row.calibrated),
       self.sample_type.code().to_string(),
@@ -214,7 +216,13 @@ pub impl ToJson for SpectrumTable with fn to_json(self) {
           ("fwhm", optional_json(row.band.fwhm)),
           ("bad_band", Json::boolean(row.band.bad)),
           ("no_data", Json::boolean(row.no_data)),
-          ("real", finite_json(Some(row.real))),
+          (
+            "real",
+            match row.sample.integer64_decimal() {
+              Some(value) => Json::string(value)
+              None => finite_json(Some(row.real))
+            },
+          ),
           ("imaginary", finite_json(row.imaginary)),
           ("calibrated", optional_json(row.calibrated)),
           ("wire_hex", Json::string(row.original_bits)),

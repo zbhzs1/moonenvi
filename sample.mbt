@@ -12,6 +12,8 @@ pub(all) enum Sample {
   C64(UInt64, UInt64)
   U16(UInt32)
   U32(UInt32)
+  I64(Int64)
+  U64(UInt64)
 }
 
 ///|
@@ -26,6 +28,8 @@ pub fn Sample::sample_type(self : Sample) -> SampleType {
     C64(_, _) => Complex64
     U16(_) => UInt16
     U32(_) => UInt32
+    I64(_) => Int64
+    U64(_) => UInt64
   }
 }
 
@@ -79,6 +83,8 @@ fn decode_at(
     UInt8 => U8(bits.to_int().to_byte())
     UInt16 => U16(bits.to_uint())
     UInt32 => U32(bits.to_uint())
+    Int64 => I64(bits.reinterpret_as_int64())
+    UInt64 => U64(bits)
     Int16 => {
       let n = bits.to_int()
       I16(if n >= 32768 { n - 65536 } else { n })
@@ -130,7 +136,8 @@ fn encode_at(
       (n & 65535).to_uint64()
     }
     I32(n) => n.reinterpret_as_uint().to_uint64()
-    F64(n) => n
+    I64(n) => n.reinterpret_as_uint64()
+    F64(n) | U64(n) => n
     C32(real, imag) => {
       write_bits(out, offset + lane, lane, order, imag.to_uint64())
       real.to_uint64()
@@ -154,15 +161,37 @@ pub fn Sample::encode(
 }
 
 ///|
+/// Converts to a numeric scalar. Int64/UInt64 values may round when converted
+/// to Double. Match the sample variants to retain their exact values.
 pub fn Sample::to_scalar(self : Sample) -> Double raise EnviError {
   match self {
     U8(n) => n.to_int().to_double()
     I16(n) | I32(n) => n.to_double()
     U16(n) | U32(n) => n.to_double()
+    I64(n) => n.to_double()
+    U64(n) => n.to_double()
     F32(bits) => Float::reinterpret_from_uint(bits).to_double()
     F64(bits) => bits.reinterpret_as_double()
     C32(_, _) | C64(_, _) =>
       raise Unsupported("treating a complex sample as a scalar")
+  }
+}
+
+///|
+fn Sample::integer64_decimal(self : Sample) -> String? {
+  match self {
+    I64(n) => Some(n.to_string())
+    U64(n) => Some(n.to_string())
+    _ => None
+  }
+}
+
+///|
+fn Sample::integer64_order(self : Sample) -> UInt64? {
+  match self {
+    I64(n) => Some(n.reinterpret_as_uint64() ^ 0x8000000000000000UL)
+    U64(n) => Some(n)
+    _ => None
   }
 }
 

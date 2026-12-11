@@ -37,3 +37,18 @@ test "window scan enforces a shared budget before any I/O" {
   )
   assert_true(result.skipped_bad == 1 && result.bands[1].band == 2)
 }
+
+///|
+test "scan with all bands excluded reports zero samples" {
+  let header = parse_header(sample_header(bands=2, metadata="bbl = {0, 0}\n"))
+  let report = header.scan_quality(
+    header.whole_window(),
+    (_, _) => fail("an excluded band should not be read"),
+    options={ ..ScanOptions::default(), include_bad: false, },
+  )
+  assert_true(
+    report.skipped_bad == 2 &&
+    report.total_samples == 0L &&
+    report.read_requests == 0L,
+  )
+}
