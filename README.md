@@ -8,7 +8,7 @@ From a MoonBit module, run `moon add zbhzs1/moonenvi`. To reproduce version `0.2
 
 ## Build and run the CLI
 
-Development uses `moonc v1.0.0-rc2+ca74ebe6d`, `moon 0.1.20261207`, and Node.js 24. Use a fresh destination path for each output.
+Development and the December acceptance snapshot require `moonc v1.0.0-rc3` or newer, plus Node.js 24. CI installs the current official MoonBit toolchain and fails if the compiler is below that minimum. Use a fresh destination path for each output.
 
 ```sh
 moon check --target js
