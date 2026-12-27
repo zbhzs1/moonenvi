@@ -6,9 +6,11 @@ import hashlib
 from itertools import product
 import json
 import shutil
+import time
 from pathlib import Path
 import subprocess
 import tempfile
+from urllib.error import HTTPError, URLError
 from urllib.request import urlopen
 
 import numpy as np
@@ -32,8 +34,15 @@ PAIRS = (
 def fixture(directory, name, checksum, download):
     path = directory / name
     if not path.exists() and download:
-        with urlopen(SOURCE + name, timeout=20) as response:
-            content = response.read(64 * 1024)
+        for attempt in range(5):
+            try:
+                with urlopen(SOURCE + name, timeout=20) as response:
+                    content = response.read(64 * 1024)
+                break
+            except (HTTPError, URLError, TimeoutError, OSError):
+                if attempt == 4:
+                    raise
+                time.sleep(2**attempt)
         if hashlib.sha256(content).hexdigest() != checksum:
             raise ValueError(f"unexpected upstream bytes for {name}")
         path.write_bytes(content)
