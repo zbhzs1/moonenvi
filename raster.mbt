@@ -1,7 +1,7 @@
 ///|
-struct Raster {
-  header : Header
-  bytes : Bytes
+pub struct Raster {
+  priv header : Header
+  priv bytes : Bytes
 }
 
 ///|

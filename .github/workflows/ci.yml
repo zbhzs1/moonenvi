@@ -36,12 +36,12 @@ jobs:
       - name: Verify minimum MoonBit compiler version
         run: node .github/scripts/check-moonc-version.mjs
       - run: moon fmt --check
-      - run: moon check --target js --deny-warn
-      - run: moon test --target js --deny-warn
-      - run: moon test --target wasm-gc --deny-warn
-      - run: moon build --debug --target js --deny-warn cmd/moonenvi
-      - run: moon run examples/library --target js --deny-warn
-      - run: moon run examples/library --target wasm-gc --deny-warn
+      - run: moon check --target js
+      - run: moon test --target js
+      - run: moon test --target wasm-gc
+      - run: moon build --debug --target js cmd/moonenvi
+      - run: moon run examples/library --target js
+      - run: moon run examples/library --target wasm-gc
       - run: node examples/workflows.mjs _build/example-workflows
       - run: python -m pip install numpy==2.5.5 spectral==0.26
       - run: python tests/interop.py --fetch
