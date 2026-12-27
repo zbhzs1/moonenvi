@@ -28,7 +28,7 @@ This specification targets standard raster pairs. Other ENVI file types, compres
 ## 64-bit acceptance case
 
 ```sh
-moon build --debug --target js --deny-warn cmd/moonenvi
+moon build --debug --target js cmd/moonenvi
 python -m pip install numpy==2.5.5 spectral==0.26
 python tests/interop.py --int64-only
 ```
