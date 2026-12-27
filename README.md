@@ -4,16 +4,16 @@ MoonENVI reads, validates, rewrites and converts uncompressed ENVI Standard rast
 
 ## Install the library
 
-From a MoonBit module, run `moon add zbhzs1/moonenvi`. To reproduce version `0.2.1`, declare `"zbhzs1/moonenvi@0.2.1"` in the `import` block of `moon.mod`. The [library example](examples/library) shows the `moon.pkg` import and reads back a value above the JavaScript safe integer range. In this repository, run `moon run examples/library --target js` or `moon run examples/library --target wasm-gc`.
+From a MoonBit module, run `moon add zbhzs1/moonenvi`. To reproduce version `0.2.1`, declare `"zbhzs1/moonenvi@0.2.1"` in the `import` block of `moon.mod`. The [library example](examples/library) shows the `moon.pkg` import and reads back a value above the JavaScript safe integer range. In this repository, run `moon run examples/library --target js --deny-warn` or `moon run examples/library --target wasm-gc --deny-warn`.
 
 ## Build and run the CLI
 
 Development and the December acceptance snapshot require `moonc v1.0.0-rc3` or newer, plus Node.js 24. CI installs the current official MoonBit toolchain and fails if the compiler is below that minimum. Use a fresh destination path for each output.
 
 ```sh
-moon check --target js
-moon test --target js
-moon build --debug --target js cmd/moonenvi
+moon check --target js --deny-warn
+moon test --target js --deny-warn
+moon build --debug --target js --deny-warn cmd/moonenvi
 node bin/moonenvi.mjs validate image.hdr image.img
 node bin/moonenvi.mjs validate-strict image.hdr image.img
 node bin/moonenvi.mjs rewrite image.hdr image.img rewritten.hdr rewritten.img
