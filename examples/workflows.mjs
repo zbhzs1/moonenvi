@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { execFileSync, spawnSync } from 'node:child_process';
-import { mkdirSync, writeFileSync } from 'node:fs';
+import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
@@ -45,10 +45,11 @@ console.log('Exchange: 12 sample bit patterns preserved through rewrite and conv
 cli('crop-map', header, raster, path('crop.hdr'), path('crop.bin'),
   '500030', '3999970', '500030', '4000000', '2,0');
 assert.match(cli('validate-strict', path('crop.hdr'), path('crop.bin')), /^OK 1x2x2/);
+assert.match(readFileSync(path('crop.hdr'), 'utf8'), /^x start = 1$/m);
 const spectrum = JSON.parse(cli('extract', path('crop.hdr'), path('crop.bin'), '0', '1', 'json'));
 assert.deepEqual(spectrum.spectrum.map(({ name, wavelength, real }) => [name, wavelength, real]),
   [['Red', 650, 33], ['Blue', 470, 13]]);
-console.log('Extraction: map window preserved pixel values, band order and wavelengths');
+console.log('Extraction: map window preserved source coordinates, pixel values, band order and wavelengths');
 
 writeFileSync(path('truncated.bin'), payload.subarray(0, -1), { flag: 'wx' });
 writeFileSync(path('intake.json'), JSON.stringify({

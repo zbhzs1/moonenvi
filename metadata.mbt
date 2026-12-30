@@ -367,6 +367,13 @@ fn Header::crop_header(
       metadata.push(entry)
     }
   }
+  // ENVI treats missing parent-image coordinates as zero.
+  if window.x != 0 && source.lookup("x start") is None {
+    metadata.push(("x start", window.x.to_string()))
+  }
+  if window.y != 0 && source.lookup("y start") is None {
+    metadata.push(("y start", window.y.to_string()))
+  }
   {
     ..source,
     samples: window.width,

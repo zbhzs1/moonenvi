@@ -73,3 +73,21 @@ test "reject malformed band metadata and unsupported crop georeferences" {
     fail("expected RPC crop rejection")
   }
 }
+
+///|
+test "crop keeps the source image origin when ENVI start fields default to zero" {
+  let h = parse_header(
+    sample_header(samples=5, lines=4, metadata="y start = 20\n"),
+  )
+  let source = h
+    .plan_window({ x: 2, y: 1, width: 3, height: 3, })
+    .output_header()
+  let crop = parse_header(source.encode())
+  assert_true(crop.lookup("x start") == Some("2"))
+  assert_true(crop.lookup("y start") == Some("21"))
+  let again = crop
+    .plan_window({ x: 1, y: 1, width: 1, height: 1, })
+    .output_header()
+  assert_true(again.lookup("x start") == Some("3"))
+  assert_true(again.lookup("y start") == Some("22"))
+}

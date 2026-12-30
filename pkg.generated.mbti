@@ -1,4 +1,4 @@
-// Generated using `moon info`, DON'T EDIT IT
+// Generated file, DON'T EDIT IT
 package "zbhzs1/moonenvi"
 
 import {
@@ -262,9 +262,7 @@ pub(all) struct QualityOptions {
 }
 pub fn QualityOptions::default() -> Self
 
-pub struct Raster {
-  // private fields
-}
+type Raster
 pub fn Raster::convert_layout(Self, Interleave, ByteOrder) -> Self
 pub fn Raster::get_sample(Self, Int32, Int32, Int32) -> Sample raise EnviError
 pub fn Raster::header(Self) -> Header

@@ -110,7 +110,11 @@ def compare_crop(hdr, data, out, stem, image):
     map_data = map_hdr.with_suffix(".bin")
     cli("crop-map", hdr, data, map_hdr, map_data, northwest["east"], southeast["north"],
         southeast["east"], northwest["north"], ",".join(map(str, ordered)))
-    np.testing.assert_array_equal(np.array(envi.open(str(map_hdr), str(map_data)).open_memmap(), copy=True), expected)
+    mapped = envi.open(str(map_hdr), str(map_data))
+    np.testing.assert_array_equal(np.array(mapped.open_memmap(), copy=True), expected)
+    for child in (cropped, mapped):
+        assert int(child.metadata["x start"]) == int(image.metadata.get("x start", 0)) + 3
+        assert int(child.metadata["y start"]) == int(image.metadata.get("y start", 0)) + 4
 
 
 def compare_quality(hdr, data, image):
